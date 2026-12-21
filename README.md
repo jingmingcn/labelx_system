@@ -23,6 +23,14 @@ After signing in, open the profile menu and choose **Change password**. Save the
 
 For a fresh localhost installation, the setup screen lets you choose the first administrator's username and password. Redeploying preserves existing accounts.
 
+## DICOM folder import
+
+In **Patients → Import DICOM folder**, choose a de-identified directory. The browser scans its subfolders locally, including files without extensions. Check the proposed groups, any skipped files and the 2D or 3D status before choosing **Import selected**. Each selected series becomes a task in the chosen project with the same assignee and due date. Patient IDs are stored as supplied. Original files can include identifying metadata and burned-in text.
+
+- Voxel groups by Patient ID, Study Instance UID and Series Instance UID, independent of directory structure. Missing grouping identifiers are skipped. Files with repeated instances or inconsistent acquisition planes in a series require review before import. A visible matching study is reused. Re-importing a series skips it and leaves existing labels intact. Use a complete folder on the first import because later imports do not append slices.
+- Compatible CT and MR stacks are sorted and reconstructed one at a time. The task thumbnail is a rendering of the volume. Open **3D volume** to rebuild an interactive preview from the stored original frames. Preview resolution is capped at 256 samples per axis. Single images, DX/CR and orderable stacks that fail the 3D geometry checks remain 2D. Check spacing in the viewer when calibration is incomplete.
+- A failed series does not undo completed imports. Review the results, correct problems and select the folder again to retry. Folder selection requires browser support for directory uploads.
+
 ## Patient and series labeling
 
 Choose **中** at sign-in or in the navigation bar to switch to Simplified Chinese. Choose **En** to switch back to English. Each browser remembers its own language. The switch reloads the workspace.

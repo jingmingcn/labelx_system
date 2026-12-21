@@ -76,7 +76,7 @@ export function dicomSource(bytes){
   if(!codec&&(pixel.length<totalBytes||pixel.dataOffset+totalBytes>ds.byteArray.length))fail('Incomplete DICOM pixel data.')
   const shared=item(ds,'x52009229')
   const common={width,height,dicom:true,sopClass:str('x00080016'),frameCount:count,modality:str('x00080060'),patientID:str('x00100020'),
-    studyUID:str('x0020000d'),seriesUID:str('x0020000e'),uid:str('x00080018'),frameOfReference:str('x00200052'),
+    studyDate:str('x00080020'),seriesNumber:str('x00200011'),studyUID:str('x0020000d'),seriesUID:str('x0020000e'),uid:str('x00080018'),frameOfReference:str('x00200052'),
     instance:str('x00200013')?Number(str('x00200013')):null}
   const frames=Array.from({length:count},(_,i)=>{
     const per=item(ds,'x52009230',i)

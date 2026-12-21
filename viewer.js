@@ -29,7 +29,7 @@ export async function openViewer(task,{startVolume,dlg,esc,modal,mods,states,pat
   const $=s=>dlg.querySelector(s)
   modal(patientCode(t)+' · '+studyName(t)+(t.examDate?' · '+t.examDate:''),`
   <div class="readtitle" translate="no">${mods[t.mod]} · ${esc(t.name)} · TSK-${t.id}</div>
-  <div class="palette">${Object.entries(tools).map(([k,v])=>button(k,v)).join('')}${n>1&&t.mod!==2?button('mpr','MPR · 3D segmentation')+button('volume','3D reconstruction'):''}</div>
+  <div class="palette">${Object.entries(tools).map(([k,v])=>button(k,v)).join('')}${n>1&&t.mod!==2&&t.hasVolume!==false?button('mpr','MPR · 3D segmentation')+button('volume','3D reconstruction'):''}</div>
   <div class="desk"><div class="film"><div class="windowBar"><select id="preset" aria-label="Window preset"><option value="">Auto</option><option value="manual" disabled>Manual</option><option value="400,40">Soft tissue</option><option value="1500,-600">Lung</option><option value="2000,400">Bone</option><option value="80,40">Brain</option></select><span id="wc"></span>${button('invert','Invert')+button('out','−')+button('in','+')+button('fit','Reset view')}</div>
   <div class="viewport"><canvas></canvas><output id="probe"></output></div>
   <div class="timeline">${button('prev','‹')+button('play','Play')}<input type="range" min="1" max="${n}" value="1" aria-label="Slice"><b id="index"></b>${button('next','›')}</div>

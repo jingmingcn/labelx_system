@@ -71,6 +71,30 @@ Exam changed elsewhere. Reload before editing.|检查已更新，请重新加载
 No matching patients. Import a series or check your assignments.|未找到匹配的患者。请导入序列或查看任务分配。
 All patients|全部患者
 Import series|导入序列
+Import DICOM folder|导入 DICOM 文件夹
+DICOM folder|DICOM 文件夹
+Select a de-identified folder. Voxel reads subfolders locally and uploads the selected series with original metadata and pixels.|请选择已脱敏的文件夹。Voxel 会在本地读取子文件夹，并上传所选序列的原始元数据和像素。
+Import selected|导入所选序列
+Exams|检查
+Series|序列
+Skipped files|已跳过文件
+Checking folder|正在检查文件夹
+Image position|图像位置
+Instance number|实例编号
+Frame order|帧顺序
+Numeric filename|文件名数字顺序
+Single image|单张影像
+Importing series|正在导入序列
+Imported|已导入
+Failed|失败
+Done|完成
+Series already imported|序列已导入
+Missing or invalid patient ID, study UID or series UID|患者编码、检查 UID 或序列 UID 缺失或无效
+Not a DICOM image|非 DICOM 影像
+Unsupported modality|不支持此影像类型
+Series exceeds 10,000 frames|序列超过 10,000 帧
+Study UID|检查 UID
+Series UID|序列 UID
 Add series|添加序列
 Edit series|编辑序列
 Upload series|上传序列

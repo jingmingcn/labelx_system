@@ -40,6 +40,24 @@ export function samplePlane(volume,dims,z,frame){
   }
 }
 
+// Build the same bounded preview from local DICOM files or stored series.
+export async function buildVolume(frames,ordering,load,progress=()=>{}){
+  const {dims,extent,calibrated}=geometry(frames,ordering)
+  const data=new Float32Array(dims[0]*dims[1]*dims[2])
+  let low=Infinity,high=-Infinity,hu=true,last=0
+  for(let z=0;z<dims[2];z++){
+    if(progress(z+1,dims[2])===false)return
+    const i=Math.round(z*(frames.length-1)/(dims[2]-1))
+    const frame=await load(i)
+    if(frame.width!==frames[0].width||frame.height!==frames[0].height)throw Error('Inconsistent image dimensions.')
+    samplePlane(data,dims,z,frame)
+    low=Math.min(low,frame.lo);high=Math.max(high,frame.hi);hu=hu&&frame.hu
+    if(performance.now()-last>35){await new Promise(resolve=>setTimeout(resolve,0));last=performance.now()}
+  }
+  if(hu){low=-1000;high=1600}
+  return {data,dims,extent,calibrated,low,high,hu}
+}
+
 // Orthographic, front-to-back ray casting through a physical bounding box.
 // The worker uses nearest neighbours while dragging and trilinear samples at rest.
 export function project({data,dims,extent},{yaw,pitch,zoom,cut,threshold,opacity,mode,low,high,size,fast}){

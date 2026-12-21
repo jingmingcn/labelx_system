@@ -234,3 +234,22 @@ test('first launch migrates legacy study groups without changing stored marks or
   assert.deepEqual(saved.marks,marks)
   assert.equal(saved.revision,7)
 })
+
+test('folder imports reuse accessible studies and reject duplicate series without replacing labels',async()=>{
+  async function commit(patient,studyUID,seriesUID){
+    const batch=crypto.randomUUID()
+    await post(admin,'tasks/slice',{batch,idx:0,width:32,height:32,mime:fields.mime},image)
+    return post(admin,'tasks/commit',{...fields,batch,patient,study:studyUID,studyUID,seriesUID,owner,count:1,folderImport:true})
+  }
+  const read=async res=>(await post(first,'tasks/read',{id:res.data.id})).data
+  const a=await read(await commit('F1','1.1','1.2'))
+  const b=await read(await commit('F1','1.1','1.3'))
+  assert.ok(a.examId)
+  assert.equal(a.examId,b.examId)
+  const marks=[{kind:'point',points:[[1,1]],label:'Test',slice:0}]
+  assert.equal((await post(first,'tasks/annotate',{id:a.id,revision:a.revision,marks,state:1})).status,200)
+  assert.equal((await commit('F1','1.1','1.2')).status,400)
+  assert.deepEqual((await post(first,'tasks/read',{id:a.id})).data.marks,marks)
+  assert.notEqual((await read(await commit('F2','1.1','1.2'))).examId,a.examId)
+  assert.notEqual((await read(await commit('F1','1.4','1.2'))).examId,a.examId)
+})

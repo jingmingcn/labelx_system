@@ -171,6 +171,11 @@ function linkExam(db,id,meta,b,user){
     }
     if(exam&&!exam.studyUID)db.prepare('UPDATE exams SET studyUID=? WHERE id=?').run(meta.studyUID,exam.id)
   }
+  if(b.folderImport&&exam){
+    const duplicate=db.prepare(`SELECT 1 FROM task_exams x JOIN tasks t ON t.id=x.task
+      WHERE x.exam=? AND json_extract(t.metadata,'$.seriesUID')=? LIMIT 1`).get(exam.id,meta.seriesUID)
+    validate(!duplicate,'Series already imported')
+  }
   const examId=exam?.id??createExam(db,meta,user.id,{...b,study:meta.study})
   db.prepare('INSERT INTO task_exams(task,exam) VALUES(?,?)').run(id,examId)
 }
@@ -278,6 +283,10 @@ function store(db,users,user,route,b,bytes){
     const meta={...metadata(b,db),...caseInfo(b),count,fileCount,width,height,preview:b.preview,
       studyUID:text(b.studyUID,80)?b.studyUID:null,seriesUID:text(b.seriesUID,80)?b.seriesUID:null,
       ordering:text(b.ordering,48)?b.ordering:'File order'}
+    if(b.folderImport){
+      validate(meta.studyUID&&meta.seriesUID,'Missing or invalid patient ID, study UID or series UID')
+      meta.hasVolume=b.hasVolume===true&&meta.count>1&&meta.mod!==2
+    }
     const {lastInsertRowid:id}=db.prepare("INSERT INTO tasks(owner,metadata,marks,creator) VALUES(?,?,'[]',?)").run(owner,JSON.stringify(meta),user.id)
     linkExam(db,id,meta,b,user)
     if(fileCount<count){

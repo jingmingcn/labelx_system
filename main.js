@@ -2,6 +2,7 @@ import {languageSwitch,locale,tr} from './language.js'
 import {migrate,hasLegacy} from './storage.js'
 import {login,displayName,username,password,confirmPassword} from './login.js'
 import {api,settings} from './provider.js'
+import {folderDialog} from './folder.js'
 import {createSeries} from './series.js'
 import {openViewer} from './viewer.js'
 import '@fontsource-variable/inter/index.css'
@@ -125,7 +126,7 @@ function patients(){
         <small>${ref.examDate?fmt(ref.examDate)+' · ':''}<span>${study.length} series</span></small>
         <div>${ref.diagnosis?'<span>Diagnosis</span> · <span translate="no">'+esc(ref.diagnosis)+'</span>':'No diagnosis recorded'}</div></div>
         ${ref.canEditExam?btn('editexam:'+ref.id,'Edit exam','border'):''}
-        ${ref.examId?btn('addseries:'+ref.id,icon('plus')+'Add series','border'):''}</div>${study.map(t=>`<div class="seriesrow">${thumbImage(t)}<div class="identity"><b translate="no">${esc(t.name)}</b><small>TSK-${t.id} · ${t.count||1} ${locale==='zh-CN'?'张切片':'slices'} · ${esc(data.team[t.person])}</small></div>${badge(t)}<small>${progress(t)}</small><span class="status s${t.state}">${states[t.state]}</span>${t.count>1&&t.mod!==2?btn('volume:'+t.id,'3D volume','border'):''}${btn('open:'+t.id,'Label '+icon('arrow-up-right'),'border')}${btn('edit:'+t.id,icon('ellipsis'))}</div>`).join('')}</section>`
+        ${ref.examId?btn('addseries:'+ref.id,icon('plus')+'Add series','border'):''}</div>${study.map(t=>`<div class="seriesrow">${thumbImage(t)}<div class="identity"><b translate="no">${esc(t.name)}</b><small>TSK-${t.id} · ${t.count||1} ${locale==='zh-CN'?'张切片':'slices'} · ${esc(data.team[t.person])}</small></div>${badge(t)}<small>${progress(t)}</small><span class="status s${t.state}">${states[t.state]}</span>${t.count>1&&t.mod!==2&&t.hasVolume!==false?btn('volume:'+t.id,'3D volume','border'):''}${btn('open:'+t.id,'Label '+icon('arrow-up-right'),'border')}${btn('edit:'+t.id,icon('ellipsis'))}</div>`).join('')}</section>`
     }
   }else{
     patientKey=''
@@ -191,7 +192,7 @@ function render(){
 if(!me)return
 
 $('header').innerHTML=`<nav><strong><span>${icon('layers')}</span>Voxel</strong>${btn('nav:3',icon('contact')+'Patients',section===3?'active':'')}${['Tasks','Projects','Team'].map((n,i)=>btn('nav:'+i,icon(['clipboard-list','folder-closed','users'][i])+n,i===section?'active':'')).join('')}<aside>${languageSwitch}${admin?`<button type="button" title="LLM settings" aria-label="LLM settings" data-action="settings">${icon('settings')}</button>`:''}${btn('notifications' ,icon('bell')+'<b></b>','bell')}${btn('profile',avatar(person)+icon('chevron-down'))}</aside></nav>`
-$('main').innerHTML=`<div class="heading"><div><h1>${['Task dashboard','Projects','Team','Patients'][section]}</h1><p>${['Manage and track your medical image labeling tasks.','Organize labeling tasks by project.','View users, roles and assigned tasks.','Select a patient to review studies and label image series.'][section]}</p></div>${section===2&&!admin?'':btn(['new','project','member','new'][section],icon('plus')+['New task','New project','Create user','Import series'][section],'primary')}</div>`
+$('main').innerHTML=`<div class="heading"><div><h1>${['Task dashboard','Projects','Team','Patients'][section]}</h1><p>${['Manage and track your medical image labeling tasks.','Organize labeling tasks by project.','View users, roles and assigned tasks.','Select a patient to review studies and label image series.'][section]}</p></div>${section===3?'<div class="import-actions">'+btn('folder',icon('folder-closed')+'Import DICOM folder','border'):''}${section===2&&!admin?'':btn(['new','project','member','new'][section],icon('plus')+['New task','New project','Create user','Import series'][section],'primary')}${section===3?'</div>':''}</div>`
 if((!section||section===3)&&admin&&hasLegacy())$('main').innerHTML+='<section class="migration">Previous browser workspace found.'+btn('import','Import local tasks','border')+'</section>'
 if(section===3){patients();refresh();return}
 if(section===2){$('main').innerHTML+=teamView();refresh();return}
@@ -244,6 +245,10 @@ case 'import':return admin&&modal('Import browser workspace','<p>Copy this brows
 case 'nav':reset();section=i;patientKey=patientQuery='';break
 case 'patients':patientKey='';break
 case 'patient':patientKey=caseKey(t);break
+case 'folder':return folderDialog({dlg,modal,esc,tasks:data.tasks,users,
+  fields:select('Project','project',data.projects,filter.project??0)+select('Assignee','person',data.team,person)+
+    `<label>Due date<input type="date" name="due" required value="${date(7)}"></label>`,
+  refresh:async()=>{patientKey=patientQuery='';await refreshWorkspace();render()}})
 case 'newexam':return seriesForm(null,t,true)
 case 'editexam':return modal('Edit exam',examFields(t),'Save changes',async f=>{
   await api('tasks/exam',{...f,id:t.id,revision:t.revision,examId:t.examId,examRevision:t.examRevision})

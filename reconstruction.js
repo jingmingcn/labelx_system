@@ -1,4 +1,4 @@
-import {geometry,samplePlane} from './volume.mjs'
+import {geometry,buildVolume} from './volume.mjs'
 import {tr} from './language.js'
 
 export async function reconstruct(task,load){
@@ -26,21 +26,12 @@ export async function reconstruct(task,load){
     const {dims,extent,calibrated}=geometry(task.frames,task.ordering)
     $('.dimensions').textContent=task.width+' × '+task.height+' × '+task.count+' → '+dims.join(' × ')
     $('.calibration').textContent=calibrated?extent.map(n=>n.toFixed(1)).join(' × ')+' mm':tr('Spacing incomplete. Proportions are approximate.')
-    const data=new Float32Array(dims[0]*dims[1]*dims[2])
-    let low=Infinity,high=-Infinity,hu=true,last=0
-    for(let z=0;z<dims[2];z++){
-      if(!dialog.open)return
-      const i=Math.round(z*(task.count-1)/(dims[2]-1))
-      status.textContent=tr('Building volume')+' · '+(z+1)+' / '+dims[2]
-      const frame=await load(i)
-      if(!dialog.open)return
-      if(frame.width!==task.width||frame.height!==task.height)throw Error('Inconsistent image dimensions.')
-      samplePlane(data,dims,z,frame)
-      low=Math.min(low,frame.lo);high=Math.max(high,frame.hi);hu=hu&&frame.hu
-      if(performance.now()-last>35){await new Promise(resolve=>setTimeout(resolve,0));last=performance.now()}
-    }
-    if(!dialog.open)return
-    if(hu){low=-1000;high=1600}
+    const built=await buildVolume(task.frames,task.ordering,load,(n,total)=>{
+      status.textContent=tr('Building volume')+' · '+n+' / '+total
+      return dialog.open
+    })
+    if(!built||!dialog.open)return
+    const {data,low,high,hu}=built
     const field=name=>$('[name="'+name+'"]')
     let yaw=.55,pitch=-.36,drag,busy=false,queued=null,volume={data,dims,extent}
     const threshold=field('threshold'),mode=$('select'),zoom=field('zoom')

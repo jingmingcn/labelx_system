@@ -1,3 +1,5 @@
+import {buildVolume,project} from './volume.mjs'
+import {tr} from './language.js'
 import {api} from './provider.js'
 import {upload} from './storage.js'
 import {openSource,readFrame,orderSeries,renderPixels} from './imaging.mjs'
@@ -12,15 +14,41 @@ export async function createSeries(props,files,progress){
     for(const info of source.frames)frames.push({...info,file})
   }
   const ordering=orderSeries(frames)
-  const {studyUID,seriesUID,modality}=frames[0]
+  const {modality}=frames[0]
   if(modality&&['CT','MR','DX','CR'].includes(modality)&&props.mod!==({CT:0,MR:1,DX:2,CR:2}[modality]))
     throw Error('The selected modality does not match the DICOM series ('+modality+').')
-  const middleInfo=frames[Math.floor(frames.length/2)]
-  const middle=await readFrame(middleInfo.file,true,(middleInfo.frameNumber||1)-1)
-  const full=document.createElement('canvas'),thumb=document.createElement('canvas')
-  renderPixels(middle,full,middle.window)
+  return storeSeries(props,frames,ordering,progress)
+}
+
+export async function importGroup(group,defaults,progress){
+  const {patient,study,examDate,name,mod,frames,ordering,volume}=group
+  return storeSeries({...defaults,patient,study,examDate,name,mod,folderImport:true,hasVolume:!!volume},frames,ordering,progress)
+}
+
+async function storeSeries(props,frames,ordering,progress){
+  const {studyUID,seriesUID}=frames[0]
+  const thumb=document.createElement('canvas'),ctx=thumb.getContext('2d')
   thumb.width=thumb.height=88
-  thumb.getContext('2d').drawImage(full,0,0,88,88)
+  if(props.hasVolume){
+    let file,source
+    const volume=await buildVolume(frames,ordering,async i=>{
+      const f=frames[i]
+      if(file!==f.file){
+        file=f.file
+        source=await openSource(file)
+      }
+      return source.decode(f.frameNumber-1)
+    },(n,total)=>{progress.textContent=tr('Building volume')+' · '+n+' / '+total})
+    const pixels=project(volume,{size:88,yaw:.55,pitch:-.36,zoom:1.2,cut:0,mode:'volume',
+      threshold:volume.hu ? .43 : .2,opacity:42,low:volume.low,high:volume.high,fast:false})
+    ctx.putImageData(new ImageData(pixels,88,88),0,0)
+  }else{
+    const middleInfo=frames[Math.floor(frames.length/2)]
+    const middle=await readFrame(middleInfo.file,true,(middleInfo.frameNumber||1)-1)
+    const full=document.createElement('canvas')
+    renderPixels(middle,full,middle.window)
+    ctx.drawImage(full,0,0,88,88)
+  }
   const batch=crypto.randomUUID()
   try{
     const groups=new Map()
@@ -31,7 +59,7 @@ export async function createSeries(props,files,progress){
     }
     let idx=0
     for(const [file,items] of groups){
-      progress.textContent='Uploading '+(idx+1)+' / '+groups.size+' · '+ordering
+      progress.textContent='Uploading '+(idx+1)+' / '+groups.size+' · '+tr(ordering)
       const props=groups.size===frames.length?items[0]:{frames:items}
       if(file.size>80*1024*1024){
         const chunk=16*1024*1024,parts=Math.ceil(file.size/chunk)
