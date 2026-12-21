@@ -5,12 +5,14 @@ export const username='<label>Username<input name="username" autocomplete="usern
 export const password='<label>Password<input name="password" type="password" autocomplete="new-password" minlength="12" maxlength="256" required placeholder="At least 12 characters"></label>'
 export const confirmPassword='<label>Confirm password<input name="confirm" type="password" autocomplete="new-password" required placeholder="Repeat password"></label>'
 
+const loginTitle=title=>`<div class="login-title"><h1>${title}</h1>${languageSwitch}</div>`
+
 export function login(setup,ready,logo,waiting){
   document.body.classList.add('signed-out')
   document.querySelector('header').innerHTML=''
   document.querySelector('main').innerHTML=`<section class="login">
-    <div class="cover"><strong><span>${logo}</span>Voxel</strong>${languageSwitch}<div>Medical image labeling</div></div>
-    <form><h1>${setup?'Create admin account':'Sign in'}</h1>
+    <div class="cover"><strong><span>${logo}</span>Voxel</strong><div>Medical image labeling</div></div>
+    <form>${loginTitle(setup?'Create admin account':'Sign in')}
     <p>${setup?'Set up your local workspace. This account will manage users and AI providers.':'Sign in to your imaging workspace.'}</p>
     ${setup?displayName:''}${username}
     ${setup?password+confirmPassword:'<label>Password<input type="password" name="password" autocomplete="current-password" required placeholder="Password"></label>'}
@@ -18,13 +20,13 @@ export function login(setup,ready,logo,waiting){
     <p id="error" role="alert"></p></form></section>`
   const form=document.querySelector('.login form')
   if(waiting){
-    form.innerHTML='<h1>Workspace setup pending</h1><p>The administrator needs to create the first account on the host Mac. Reload this page once setup is complete.</p><button type="button" class="primary">Check again</button>'
-    form.querySelector('button').onclick=()=>location.reload()
+    form.innerHTML=loginTitle('Workspace setup pending')+'<p>The administrator needs to create the first account on the host Mac. Reload this page once setup is complete.</p><button type="button" class="primary">Check again</button>'
+    form.querySelector('.primary').onclick=()=>location.reload()
     return
   }
   form.onsubmit=async e=>{
     e.preventDefault()
-    const button=form.querySelector('button')
+    const button=form.querySelector('.primary')
     button.disabled=true
     try{
       const f=Object.fromEntries(new FormData(form))
