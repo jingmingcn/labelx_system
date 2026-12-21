@@ -10,7 +10,7 @@ import assert from 'node:assert/strict'
 
 const tmp=mkdtempSync(join(tmpdir(),'voxel-compose-'))
 const override=join(tmp,'test.yaml')
-writeFileSync(override,'services:\n  caddy:\n    ports: !override ["127.0.0.1::443"]\n')
+writeFileSync(override,'services:\n  app:\n    image: !reset null\n    build: .\n  caddy:\n    ports: !override ["127.0.0.1::443"]\n')
 const project='voxeltest-'+randomUUID()
 const origin='https://voxel.test'
 const args=['compose','--env-file','.env.example','-p',project,'-f','compose.yaml','-f',override]

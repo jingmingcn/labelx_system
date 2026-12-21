@@ -2,7 +2,13 @@
 
 Use a Linux host with Docker Engine, the Docker Compose v2 plugin or newer, and persistent local disk space for the original scans. Run one application instance per workspace. Compose runs the Node app as a non-root user behind Caddy. Only Caddy publishes ports. Keep this research workspace restricted to authorized users and use de-identified images.
 
-## 1. Configure the hostname
+## 1. Choose an image and configure the hostname
+
+The [publish workflow](https://github.com/jingmingcn/labelx_system/actions/workflows/publish.yml) tests and publishes Linux AMD64 and ARM64 images to `ghcr.io/jingmingcn/labelx_system` on pushes to main. Compose pulls the image. The server needs neither Node.js nor a local build. You can copy just `compose.yaml`, `Caddyfile`, and `.env.example` into one directory or clone the repository below.
+
+Wait for the workflow to succeed for your chosen commit. The default `VOXEL_TAG=latest` tracks the most recent publication. To pin a release or roll back, set `VOXEL_TAG=sha-<full 40-character Git commit ID>` in `.env` and repeat the pull and up commands. A new publication does not automatically restart a running server.
+
+If the [container package](https://github.com/users/jingmingcn/packages/container/package/labelx_system) is private, use a GitHub account with package access. Run `docker login ghcr.io -u YOUR_GITHUB_USERNAME` on the server and paste a classic personal access token with `read:packages` at the password prompt. Keep it out of `.env` and the repository. Public packages allow anonymous pulls. See [GitHub Container Registry authentication](https://docs.github.com/en/packages/working-with-a-github-packages-registry/working-with-the-container-registry#authenticating-to-the-container-registry).
 
 ```sh
 git clone https://github.com/jingmingcn/labelx_system.git
@@ -19,7 +25,7 @@ Edit `.env` before starting. Set `VOXEL_HOST` to the exact lowercase hostname us
 
 ```sh
 docker compose config --quiet
-docker compose build app
+docker compose pull
 docker compose run --rm app node scripts/init-admin.mjs
 docker compose up -d --wait
 docker compose ps
@@ -66,15 +72,14 @@ Keep a protected copy of the deployment settings. To upgrade after a verified ba
 
 ```sh
 git pull --ff-only
-docker compose pull caddy
-docker compose build --pull app
+docker compose pull
 docker compose up -d --wait
 ```
 
 To restore, configure an **empty** deployment with the original hostname and TLS mode. Set `backup` to the trusted backup directory. Before starting services, run:
 
 ```sh
-docker compose build app
+docker compose pull
 docker compose run --rm --no-deps -T app tar -C /data -xzf - < "$backup/workspace.tar.gz"
 docker compose run --rm --no-deps -T --entrypoint tar caddy -xzf - -C / < "$backup/caddy.tar.gz"
 docker compose up -d --wait
@@ -87,16 +92,19 @@ For migration from an existing non-Docker Voxel host, stop the source server and
 Use a trusted reverse proxy you already manage. Set the exact external origin. This example binds the backend to loopback on the host.
 
 ```sh
-docker build -t voxel:local .
+image=ghcr.io/jingmingcn/labelx_system:latest
+docker pull "$image"
 docker volume create voxel-data
-docker run --rm -it -v voxel-data:/data voxel:local node scripts/init-admin.mjs
+docker run --rm -it -v voxel-data:/data "$image" node scripts/init-admin.mjs
 docker run -d --name voxel --restart unless-stopped --init \
   -p 127.0.0.1:4173:4173 -v voxel-data:/data \
-  -e VOXEL_ORIGIN=https://voxel.example.org voxel:local
+  -e VOXEL_ORIGIN=https://voxel.example.org "$image"
 ```
 
 Terminate TLS at the proxy, preserve Host, Origin and cookies, overwrite X-Real-IP with the client address and allow requests up to 86 MiB. Keep port 4173 private.
 
-## Deployment test
+## Optional source build and deployment test
+
+To build locally for development, run `docker build -t voxel:local .`. The automated test uses a temporary build override and leaves the production Compose file unchanged.
 
 With Node.js 22.15+ and Compose 2.24.4+ installed, run `node scripts/check-compose.mjs` from the checkout. It uses a separate random project, a loopback-only test port and a temporary private CA. It recreates the containers and verifies login, original scan bytes and annotations before removing its own test volumes.

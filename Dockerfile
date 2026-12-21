@@ -1,14 +1,14 @@
-FROM node:24-bookworm-slim AS build
+FROM --platform=$BUILDPLATFORM node:24-bookworm-slim AS build
 WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci --no-audit --no-fund
 COPY . .
-RUN npm test && npm run build
+RUN npm test && npm run build && install -d -m 0700 /empty-data
 
 FROM node:24-bookworm-slim AS runtime
 WORKDIR /app
 ENV NODE_ENV=production VOXEL_DATA_DIR=/data VOXEL_CONTAINER=1 PORT=4173
-RUN install -d -o node -g node -m 0700 /data
+COPY --from=build --chown=node:node /empty-data /data
 COPY --from=build /app/dist ./dist
 COPY accounts.mjs ai.mjs lan.mjs samples.mjs server.mjs settings.mjs workspace.mjs ./
 COPY scripts/init-admin.mjs ./scripts/

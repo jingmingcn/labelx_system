@@ -1,7 +1,7 @@
 name: voxel
 services:
   app:
-    build: .
+    image: ghcr.io/jingmingcn/labelx_system:${VOXEL_TAG:-latest}
     restart: unless-stopped
     init: true
     environment:
