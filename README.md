@@ -2,6 +2,8 @@
 
 Voxel manages CT, MRI and X-ray labeling tasks, with team assignments, rectangle annotations and optional AI suggestions. The included scans are synthetic.
 
+For Linux, see the [Docker and Compose deployment guide](DEPLOY.md) for HTTPS, initial admin setup, persistent volumes, migration and backups.
+
 For macOS LAN mode, follow the [local HTTPS setup guide](lan-client/SETUP.md). The generic deployment options below are alternatives.
 
 Run on one host using Node 22.15+ with node:sqlite. The host's OS account owns the data. Use one server process per workspace.

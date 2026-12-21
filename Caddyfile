@@ -1,0 +1,15 @@
+(public) {
+	encode zstd gzip
+}
+
+(internal) {
+	encode zstd gzip
+	tls internal
+}
+
+https://{$VOXEL_HOST} {
+	import {$VOXEL_TLS_MODE:public}
+	reverse_proxy app:4173 {
+		header_up X-Real-IP {remote_host}
+	}
+}

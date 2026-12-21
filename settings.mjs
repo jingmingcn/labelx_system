@@ -3,7 +3,7 @@ import {mkdirSync,readFileSync,writeFileSync,renameSync} from 'node:fs'
 import {homedir} from 'node:os'
 import {join} from 'node:path'
 
-export const configDir=join(homedir(),'.config','voxel-local')
+export const configDir=process.env.VOXEL_DATA_DIR||join(homedir(),'.config','voxel-local')
 export function write(dir,name,data){
   mkdirSync(dir,{recursive:true,mode:0o700})
   const tmp=join(dir,randomBytes(16).toString('hex'))

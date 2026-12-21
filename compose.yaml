@@ -1,0 +1,37 @@
+name: voxel
+services:
+  app:
+    build: .
+    restart: unless-stopped
+    init: true
+    environment:
+      VOXEL_ORIGIN: https://${VOXEL_HOST:?Set VOXEL_HOST in .env}
+    volumes:
+      - workspace:/data
+    read_only: true
+    tmpfs:
+      - /tmp:mode=1777,size=64m
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    depends_on:
+      app:
+        condition: service_healthy
+    environment:
+      VOXEL_HOST: ${VOXEL_HOST:?Set VOXEL_HOST in .env}
+      VOXEL_TLS_MODE: ${VOXEL_TLS_MODE:-public}
+    ports:
+      - "${VOXEL_BIND:-0.0.0.0}:80:80"
+      - "${VOXEL_BIND:-0.0.0.0}:443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+
+volumes:
+  workspace:
+  caddy_data:
+  caddy_config:

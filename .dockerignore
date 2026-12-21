@@ -1,0 +1,13 @@
+**
+!package.json
+!package-lock.json
+!index.html
+!*.js
+!*.mjs
+!style.css
+!public/
+public/*
+!public/scans.png
+!scripts/
+scripts/*
+!scripts/init-admin.mjs

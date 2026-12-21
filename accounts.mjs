@@ -1,5 +1,5 @@
 import {randomBytes,randomUUID,scryptSync,timingSafeEqual} from 'node:crypto'
-import {readFileSync} from 'node:fs'
+import {readFileSync,writeFileSync,mkdirSync} from 'node:fs'
 import {join} from 'node:path'
 import {write} from './settings.mjs'
 
@@ -13,6 +13,13 @@ const passwordError='Choose a password between 12 and 256 characters.'
 function setPassword(user,password){
   user.salt=randomBytes(16).toString('hex')
   user.hash=derive(password,user.salt).toString('hex')
+}
+export function initializeAdmin(dir,password){
+  if(!validPassword(password))throw Error(passwordError)
+  const user={id:randomUUID(),username:'admin',name:'Administrator',role:'admin',disabled:false}
+  setPassword(user,password)
+  mkdirSync(dir,{recursive:true,mode:0o700})
+  writeFileSync(join(dir,'accounts.json'),JSON.stringify([user]),{flag:'wx',mode:0o600})
 }
 function matches(user,password){
   const hash=derive(password,user?.salt||'missing-user')
@@ -55,7 +62,8 @@ export function authenticate(dir,req,res,body,send,fail){
   const username=typeof body.username==='string'?body.username.trim().toLowerCase():''
   const password=body.password
   function check(user,secret){
-    const bucket=dir+':'+(req.socket?.remoteAddress||'local')
+    const bucket=dir+':'+(req.voxelClient||req.socket?.remoteAddress||'local')
+    for(const [key,times] of attempts)if(times.at(-1)<=now-60000)attempts.delete(key)
     const recent=(attempts.get(bucket)||[]).filter(t=>t>now-60000)
     if(recent.length>=10){fail(429,'Too many attempts. Try again in a minute.');return false}
     if(!validPassword(secret)||!matches(user,secret)||user.disabled){

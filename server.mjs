@@ -8,17 +8,26 @@ import {configDir} from './settings.mjs'
 import {readUsers} from './accounts.mjs'
 
 const {VOXEL_ORIGIN,VOXEL_CERT,VOXEL_KEY,PORT}=process.env
+const container=process.env.VOXEL_CONTAINER==='1'
+if(container&&(!VOXEL_ORIGIN||VOXEL_CERT||VOXEL_KEY||process.argv.includes('--lan'))){
+  throw Error('Container mode requires VOXEL_ORIGIN behind an HTTPS reverse proxy.')
+}
 const lan=process.argv.includes('--lan')?lanConfig():null
 if(lan&&(VOXEL_CERT||VOXEL_KEY||VOXEL_ORIGIN||PORT))throw Error('Use LAN mode without server environment overrides.')
 const url=VOXEL_ORIGIN?new URL(VOXEL_ORIGIN):null
 if(url&&(url.protocol!=='https:'||url.origin!==VOXEL_ORIGIN))throw Error('Set VOXEL_ORIGIN to an exact HTTPS origin without a trailing slash.')
-if(url&&!readUsers(configDir).length)throw Error('Create your first admin on localhost before enabling remote access.')
+if(url&&!readUsers(configDir).length)throw Error(container?'Initialize the workspace with docker compose run --rm app node scripts/init-admin.mjs':'Create your first admin on localhost before enabling remote access.')
 const tls=!!(VOXEL_CERT||VOXEL_KEY)
 if(tls&&(!url||!VOXEL_CERT||!VOXEL_KEY))throw Error('Set VOXEL_ORIGIN, VOXEL_CERT and VOXEL_KEY together.')
 const root=new URL('./dist/',import.meta.url)
 if(!existsSync(new URL('index.html',root)))throw Error('Run npm run build first.')
 const types={html:'text/html; charset=utf-8',js:'text/javascript',css:'text/css',png:'image/png',woff2:'font/woff2'}
 async function handler(req,res){
+  if(req.url==='/healthz'&&req.method==='GET'){
+    res.writeHead(200,{'Cache-Control':'no-store'})
+    return res.end('ok')
+  }
+  if(container)req.voxelClient=req.headers['x-real-ip']
   let origin=url?.origin
   if(lan&&req.socket.encrypted){
     if(!lan.allowed.check(req.socket.remoteAddress)||!lan.hosts.includes(req.headers.host)){
@@ -57,6 +66,6 @@ if(lan){
 }else{
 const server=tls?tlsServer({cert:readFileSync(VOXEL_CERT),key:readFileSync(VOXEL_KEY)},handler):createServer(handler)
 const port=Number(PORT||(tls?url.port||443:4173))
-server.listen(port,tls?'0.0.0.0':'127.0.0.1',()=>console.log('Voxel ready at '+(url?.origin||'http://127.0.0.1:'+port)))
+server.listen(port,(container||tls)?'0.0.0.0':'127.0.0.1',()=>console.log('Voxel ready at '+(url?.origin||'http://127.0.0.1:'+port)))
 
 }

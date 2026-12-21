@@ -16,3 +16,5 @@ accounts.json
 provider.json
 *.dcm
 *.dicom
+
+!.env.example
