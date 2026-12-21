@@ -23,6 +23,13 @@ function openDatabase(dir,first){
         task INTEGER REFERENCES tasks(id) ON DELETE CASCADE,
         mime TEXT NOT NULL, info TEXT NOT NULL, bytes BLOB NOT NULL,
         created INTEGER DEFAULT (unixepoch()), PRIMARY KEY(uploader,batch,idx));
+      CREATE TABLE IF NOT EXISTS slice_parts(
+        uploader TEXT NOT NULL, batch TEXT NOT NULL, idx INTEGER NOT NULL, part INTEGER NOT NULL, bytes BLOB NOT NULL,
+        PRIMARY KEY(uploader,batch,idx,part),
+        FOREIGN KEY(uploader,batch,idx) REFERENCES slices(uploader,batch,idx) ON DELETE CASCADE);
+      CREATE TABLE IF NOT EXISTS frame_map(
+        task INTEGER REFERENCES tasks(id) ON DELETE CASCADE, idx INTEGER NOT NULL,
+        file INTEGER NOT NULL, info TEXT NOT NULL, PRIMARY KEY(task,idx));
       CREATE INDEX IF NOT EXISTS series_frames ON slices(task,idx);
       CREATE INDEX IF NOT EXISTS staging_time ON slices(created) WHERE task IS NULL;
       CREATE INDEX IF NOT EXISTS assigned ON tasks(owner);
@@ -72,14 +79,33 @@ function caseInfo(b){
   validate(text(b.patient,64)&&text(b.study,100),'Enter a coded patient ID and study.')
   return {patient:b.patient.trim(),study:b.study.trim()}
 }
-function frame(b,bytes){
+function fileInfo(b,bytes){
   validate(bytes?.length>0&&bytes.length<=80*1024*1024,'Choose a slice up to 80 MiB.')
   validate(['image/png','image/jpeg','application/dicom'].includes(b.mime))
-  const {width,height,uid,position,instance,spacing}=b
+  if(!b.frames){
+    validate(b.parts==null&&(b.frameNumber==null||b.frameNumber===1))
+    return JSON.stringify(frame(b))
+  }
+  validate(Array.isArray(b.frames)&&b.frames.length>0&&b.frames.length<=10000)
+  const numbers=new Set()
+  const frames=b.frames.map(f=>{
+    validate(f&&integer(f.idx,9999)&&integer(f.frameNumber-1,b.frames.length-1)&&Number.isInteger(f.frameNumber))
+    numbers.add(f.frameNumber)
+    return {...frame(f),idx:f.idx}
+  })
+  validate(numbers.size===frames.length,'Duplicate frame number.')
+  if(b.parts!=null)validate(b.mime==='application/dicom'&&frames.length>1&&integer(b.parts,32)&&b.parts>=2&&bytes.length<=16*1024*1024)
+  return JSON.stringify({frames,parts:b.parts})
+}
+function frame(b){
+  const {width,height,uid,position,instance,spacing,frameNumber,step,temporal,frameOfReference,orientation,xyz}=b
+  for(const [v,n] of [[orientation,6],[xyz,3]])if(v!=null)validate(Array.isArray(v)&&v.length===n&&v.every(Number.isFinite))
   validate(integer(width,65535)&&integer(height,65535)&&width*height>0&&width*height<=32000000)
   if(spacing!=null)validate(Array.isArray(spacing)&&spacing.length===2&&spacing.every(n=>Number.isFinite(n)&&n>0))
-  return JSON.stringify({width,height,spacing,uid:text(uid,80)?uid:null,
-    position:Number.isFinite(position)?position:null,instance:Number.isFinite(instance)?instance:null})
+  return {width,height,spacing,orientation,xyz,step:Number.isFinite(step)?step:null,
+    frameNumber:integer(frameNumber,10000)&&frameNumber||1,frameOfReference:text(frameOfReference,80)?frameOfReference:null,
+    temporal:integer(temporal,4294967295)||text(temporal,64)?temporal:null,uid:text(uid,80)?uid:null,
+    position:Number.isFinite(position)?position:null,instance:Number.isFinite(instance)?instance:null}
 }
 function metadata(body,db){
   const {name,project,mod,state,priority,due}=body
@@ -113,8 +139,18 @@ function store(db,users,user,route,b,bytes){
     }
     if(route==='/tasks/slice'){
       validate(integer(idx,9999))
+      if(b.part!=null){
+        validate(integer(b.part,31)&&integer(b.parts,32)&&b.part<b.parts&&bytes?.length>0&&bytes.length<=16*1024*1024)
+        if(b.part>0){
+          const parent=db.prepare('SELECT info FROM slices WHERE uploader=? AND batch=? AND idx=? AND task IS NULL').get(user.id,batch,idx)
+          validate(parent&&JSON.parse(parent.info).parts===b.parts,'Invalid multi-frame upload.')
+          const added=db.prepare('INSERT OR IGNORE INTO slice_parts VALUES(?,?,?,?,?)').run(user.id,batch,idx,b.part,bytes)
+          validate(added.changes,'Duplicate file part.')
+          return {ok:true}
+        }
+      }
       if(idx===0)db.exec('DELETE FROM slices WHERE task IS NULL AND created < unixepoch()-86400')
-      const info=frame(b,bytes)
+      const info=fileInfo(b,bytes)
       const inserted=db.prepare('INSERT OR IGNORE INTO slices(uploader,batch,idx,mime,info,bytes) VALUES(?,?,?,?,?,?)')
         .run(user.id,batch,idx,b.mime,info,bytes)
       validate(inserted.changes,'Duplicate slice in this upload.')
@@ -122,15 +158,34 @@ function store(db,users,user,route,b,bytes){
     }
     validate(integer(count,10000)&&count>0)
     validate(users.some(u=>u.id===owner&&!u.disabled)&&(admin||owner===user.id),'Choose an active assignee.')
-    const frames=db.prepare('SELECT idx,info FROM slices WHERE uploader=? AND batch=? AND task IS NULL ORDER BY idx').all(user.id,batch)
-    validate(frames.length===count&&frames.every((f,i)=>f.idx===i),'Incomplete series.')
-    const {width,height}=JSON.parse(frames[0].info)
-    validate(frames.every(f=>{const m=JSON.parse(f.info);return width===m.width&&height===m.height}),'Inconsistent image dimensions.')
+    const files=db.prepare('SELECT idx,info FROM slices WHERE uploader=? AND batch=? AND task IS NULL ORDER BY idx').iterate(user.id,batch)
+    const frames=new Map()
+    let fileCount=0
+    for(const {idx,info} of files){
+      validate(idx===fileCount++,'Incomplete series.')
+      const item=JSON.parse(info)
+      if(item.parts){
+        const {n}=db.prepare('SELECT COUNT(*) AS n FROM slice_parts WHERE uploader=? AND batch=? AND idx=?').get(user.id,batch,idx)
+        validate(n===item.parts-1,'Incomplete DICOM file.')
+      }
+      for(const entry of item.frames||[{...item,idx}]){
+        const {idx:logical,...data}=entry
+        validate(integer(logical,count-1)&&!frames.has(logical),'Incomplete series.')
+        frames.set(logical,{...data,file:idx,parts:item.parts})
+      }
+    }
+    validate(frames.size===count,'Incomplete series.')
+    const {width,height}=frames.get(0)
+    for(const f of frames.values())validate(f.width===width&&f.height===height,'Inconsistent image dimensions.')
     validate(typeof b.preview==='string'&&b.preview.length<100000&&/^data:image\/jpeg;base64,[a-zA-Z0-9+/]+=*$/.test(b.preview))
-    const meta={...metadata(b,db),...caseInfo(b),count,width,height,preview:b.preview,
+    const meta={...metadata(b,db),...caseInfo(b),count,fileCount,width,height,preview:b.preview,
       studyUID:text(b.studyUID,80)?b.studyUID:null,seriesUID:text(b.seriesUID,80)?b.seriesUID:null,
       ordering:text(b.ordering,48)?b.ordering:'File order'}
     const {lastInsertRowid:id}=db.prepare("INSERT INTO tasks(owner,metadata,marks,creator) VALUES(?,?,'[]',?)").run(owner,JSON.stringify(meta),user.id)
+    if(fileCount<count){
+      const add=db.prepare('INSERT INTO frame_map(task,idx,file,info) VALUES(?,?,?,?)')
+      for(const [idx,f] of frames)add.run(id,idx,f.file,JSON.stringify(f))
+    }
     db.prepare('UPDATE slices SET task=? WHERE uploader=? AND batch=? AND task IS NULL').run(id,user.id,batch)
     return {id}
   }
@@ -169,15 +224,23 @@ function store(db,users,user,route,b,bytes){
   const row=db.prepare('SELECT '+columns+' FROM tasks WHERE id=?').get(b.id)
   if(!row||(!admin&&row.owner!==user.id))return {error:'Task not found or no longer assigned to you.',status:404}
   const meta=JSON.parse(row.metadata)
+  const mapped=meta.fileCount<meta.count
   if(route==='/tasks/read'){
     const {marks}=db.prepare('SELECT marks FROM tasks WHERE id=?').get(b.id)
-    const frames=meta.count?db.prepare('SELECT info FROM slices WHERE task=? ORDER BY idx').all(b.id).map(f=>JSON.parse(f.info)):null
+    const frames=meta.count?db.prepare(mapped?'SELECT info FROM frame_map WHERE task=? ORDER BY idx':'SELECT info FROM slices WHERE task=? ORDER BY idx').all(b.id).map(f=>JSON.parse(f.info)):null
     return {...meta,id:b.id,owner:row.owner,revision:row.revision,marks:JSON.parse(marks),frames}
   }
   if(route==='/tasks/image'){
     validate(integer(b.slice??0,(meta.count||1)-1),'Slice outside series.')
-    const file=meta.count?db.prepare('SELECT bytes AS image,mime FROM slices WHERE task=? AND idx=?').get(b.id,b.slice??0):db.prepare('SELECT image,mime FROM tasks WHERE id=?').get(b.id)
-    if(!file.image)return {error:'No uploaded image.',status:404}
+    const index=mapped?db.prepare('SELECT file FROM frame_map WHERE task=? AND idx=?').get(b.id,b.slice??0)?.file:b.slice??0
+    if(b.part){
+      validate(mapped&&integer(b.part,31))
+      const part=db.prepare('SELECT p.bytes AS image,s.mime FROM slices s JOIN slice_parts p USING(uploader,batch,idx) WHERE s.task=? AND s.idx=? AND p.part=?').get(b.id,index,b.part)
+      validate(part,'Invalid file part.')
+      return part
+    }
+    const file=meta.count?db.prepare('SELECT bytes AS image,mime FROM slices WHERE task=? AND idx=?').get(b.id,index):db.prepare('SELECT image,mime FROM tasks WHERE id=?').get(b.id)
+    if(!file?.image)return {error:'No uploaded image.',status:404}
     return file
   }
   if(row.revision!==b.revision)return {status:409,error:'This task changed elsewhere. Export any unsaved labels, then close and reopen the task.'}

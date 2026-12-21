@@ -1,13 +1,18 @@
 import {api} from './provider.js'
 
-async function request(route,type,body){
-  const res=await fetch('/api/tasks/'+route,{method:'POST',headers:{'Content-Type':type},body})
+async function request(route,type,body,signal){
+  const res=await fetch('/api/tasks/'+route,{method:'POST',headers:{'Content-Type':type},body,signal})
   if(res.status===401)location.reload()
   if(!res.ok)throw Error((await res.json()).error||'Unable to access task.')
   return res
 }
-export async function scan(id,slice=0){
-  return (await request('image','application/json',JSON.stringify({id,slice}))).blob()
+export async function scan(id,slice=0,parts=1,signal){
+  const blobs=[]
+  for(let part=0;part<parts;part++){
+    const res=await request('image','application/json',JSON.stringify({id,slice,part}),signal)
+    blobs.push(await res.blob())
+  }
+  return parts===1?blobs[0]:new Blob(blobs,{type:'application/dicom'})
 }
 export async function upload(props,file,importing=false,route=null){
   if(file?.size>80*1024*1024)throw Error('Choose a file up to 80 MiB.')

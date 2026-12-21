@@ -62,7 +62,7 @@ Series / task name|序列或任务名称
 e.g. P-001|例如 P-001
 e.g. Baseline|例如 基线检查
 Series files · select one or more slices|序列文件 · 选择一张或多张切片
-Choose one series of uncompressed, single-frame DICOM files or numbered PNG/JPEG images. Use de-identified files only. Original metadata is stored. Limit 80 MiB per file.|选择同一序列的未压缩单帧 DICOM 文件或已编号的 PNG/JPEG 图像。系统会保存原始元数据，请仅使用已脱敏的文件。每个文件最大 80 MiB。
+Choose one series of single-frame or multi-frame monochrome DICOM (native, JPEG, JPEG-LS, JPEG 2000 or RLE), or numbered PNG/JPEG images. Use de-identified files only. Original metadata is stored. Limit 512 MiB per multi-frame file or 80 MiB per single image.|选择同一序列的单帧或多帧灰度 DICOM 文件（原始、JPEG、JPEG-LS、JPEG 2000 或 RLE）或已编号的 PNG/JPEG 图像。系统会保存原始元数据，请仅使用已脱敏的文件。多帧文件最大 512 MiB，单张影像最大 80 MiB。
 Enter a patient ID, study and series name.|请输入患者编码、检查标识和序列名称。
 Task dashboard|任务看板
 Manage and track your medical image labeling tasks.|管理并跟踪医学影像标注任务。
@@ -196,8 +196,32 @@ Mixed or incomplete slice geometry. Separate localizers and different acquisitio
 Invalid DICOM orientation.|DICOM 方向无效。
 Repeated slice positions. Import each temporal phase or echo separately.|切片位置重复。请分别导入各个时相或回波。
 Cannot order DICOM slices without position or distinct instance numbers.|无法排序。请确保有切片位置或唯一的实例编号。
-Not a supported DICOM dataset. Select single-frame, uncompressed grayscale DICOM files.|不支持此格式。请选择未压缩的单帧灰度 DICOM 文件。
-Use single-frame uncompressed grayscale DICOM, 8 or 16 bits, up to 32 megapixels.|请使用未压缩的 8 或 16 位单帧灰度 DICOM，最大 3200 万像素。
+3D reconstruction|三维重建
+Back to slices|返回切片
+Projection|投影方式
+Volume rendering|体绘制
+Maximum intensity|最大密度投影
+Threshold|阈值
+Opacity|不透明度
+Clip stack|切片裁剪
+Zoom|缩放
+Drag to rotate. Scroll to zoom. Axes follow the source stack.|拖动旋转，滚轮缩放。坐标轴与原始切片堆叠方向一致。
+Downsampled preview only. Annotate and measure on the original slices.|仅用于降采样预览。请在原始切片上标注和测量。
+Spacing incomplete. Proportions are approximate.|间距信息不完整，显示比例为估算值。
+Building volume|正在重建
+Unable to render this volume.|无法渲染此体数据。
+Inconsistent image dimensions.|影像尺寸不一致。
+3D requires one spatial stack with uniform spacing. Separate phases, echoes and localizers.|三维重建需要等间距的空间序列，请分开导入不同时相、回波及定位像。
+Invalid or unsupported DICOM file.|无效或不支持的 DICOM 文件。
+Use 8 or 16-bit monochrome DICOM, up to 32 megapixels per frame and 10,000 frames.|请使用 8 或 16 位灰度 DICOM，每帧最大 3200 万像素，最多 10000 帧。
+Maximum 512 MiB per multi-frame DICOM file.|多帧文件最大 512 MiB。
+Maximum 80 MiB per single image.|单张影像最大 80 MiB。
+Manual|手动
+Invalid compressed frame or inconsistent image dimensions.|压缩帧无效或影像尺寸不一致。
+Cannot locate all compressed frames.|无法定位全部压缩帧。
+Invalid DICOM rescale parameters.|DICOM 像素转换参数无效。
+Incomplete DICOM pixel data.|DICOM 像素数据不完整。
+Missing compressed frame data.|缺少压缩帧数据。
 This task changed elsewhere. Export any unsaved labels, then close and reopen the task.|任务已在其他位置更改。请导出未保存的标注，关闭并重新打开任务。
 Previous browser workspace found.|发现旧版浏览器工作区。
 Import local tasks|导入本地任务
@@ -205,6 +229,7 @@ Import browser workspace|导入浏览器工作区
 Import tasks|导入任务`.split('\n').map(row=>row.split('|')))
 
 const patterns=[
+  [/^Unsupported DICOM compression: /, '不支持的 DICOM 压缩格式 '],
   [/^The selected modality does not match the DICOM series \((.+)\)\.$/, '所选影像类型与 DICOM 序列（$1）不符。'],
   [/^(\d+) series · (\d+) slices$/, '$1 个序列 · $2 张切片'],
   [/^(\d+) series complete$/, '已完成 $1 个序列'],

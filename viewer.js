@@ -1,6 +1,7 @@
+import {reconstruct} from './reconstruction.js'
 import {api} from './provider.js'
 import {scan} from './storage.js'
-import {readFrame,fromBitmap,measurement,renderPixels} from './imaging.mjs'
+import {openSource,fromBitmap,measurement,renderPixels} from './imaging.mjs'
 import {setupAI} from './suggestions.js'
 import {tr} from './language.js'
 
@@ -18,8 +19,8 @@ export async function openViewer(task,{dlg,esc,modal,mods,states,patientCode,stu
   const $=s=>dlg.querySelector(s)
   modal(patientCode(t)+' · '+studyName(t),`
   <div class="readtitle" translate="no">${mods[t.mod]} · ${esc(t.name)} · TSK-${t.id}</div>
-  <div class="palette">${Object.entries(tools).map(([k,v])=>button(k,v)).join('')}</div>
-  <div class="desk"><div class="film"><div class="windowBar"><select id="preset" aria-label="Window preset"><option value="">Auto</option><option value="400,40">Soft tissue</option><option value="1500,-600">Lung</option><option value="2000,400">Bone</option><option value="80,40">Brain</option></select><span id="wc"></span>${button('invert','Invert')+button('out','−')+button('in','+')+button('fit','Reset view')}</div>
+  <div class="palette">${Object.entries(tools).map(([k,v])=>button(k,v)).join('')}${n>1&&t.mod!==2?button('volume','3D reconstruction'):''}</div>
+  <div class="desk"><div class="film"><div class="windowBar"><select id="preset" aria-label="Window preset"><option value="">Auto</option><option value="manual" disabled>Manual</option><option value="400,40">Soft tissue</option><option value="1500,-600">Lung</option><option value="2000,400">Bone</option><option value="80,40">Brain</option></select><span id="wc"></span>${button('invert','Invert')+button('out','−')+button('in','+')+button('fit','Reset view')}</div>
   <div class="viewport"><canvas></canvas><output id="probe"></output></div>
   <div class="timeline">${button('prev','‹')+button('play','Play')}<input type="range" min="1" max="${n}" value="1" aria-label="Slice"><b id="index"></b>${button('next','›')}</div>
   <p id="hint"></p></div>
@@ -104,13 +105,21 @@ export async function openViewer(task,{dlg,esc,modal,mods,states,patientCode,stu
     tool('copy').disabled=!idx||!marks.some(m=>m.slice===idx-1||(idx===1&&m.slice==null))
   }
   function pixels(){if(frame){renderPixels(frame,base,wl,invert);draw()}}
+  let sourceIndex,source,autoWindow=true
   async function load(i){
     if(t.sample!=null){
       const sheet=new Image();sheet.src='/scans.png';await sheet.decode()
       const s=Math.floor(sheet.width/3)
       return fromBitmap(await createImageBitmap(sheet,s*(t.sample%3),s*Math.floor(t.sample/3),s,s))
     }
-    return readFrame(await scan(t.id,i),true)
+    const meta=t.frames?.[i],file=meta?.file??i
+    if(file!==sourceIndex){
+      sourceIndex=file
+      source=scan(t.id,i,meta?.parts,abort.signal).then(openSource)
+    }
+    const pending=source
+    try{return await (await pending).decode((meta?.frameNumber??1)-1)}
+    catch(e){if(source===pending)sourceIndex=null;throw e}
   }
   async function go(i){
     if(draft||drag){stop();slider.value=idx+1;return}
@@ -129,7 +138,7 @@ export async function openViewer(task,{dlg,esc,modal,mods,states,patientCode,stu
       cache.set(i,frame)
       while(cache.size>Math.max(1,Math.min(8,Math.floor(32000000/(frame.width*frame.height)))))cache.delete(cache.keys().next().value)
       c.width=mask.width=frame.width;c.height=mask.height=frame.height
-      c.hidden=false;wl??=frame.window.slice();pixels()
+      c.hidden=false;if(autoWindow)wl=frame.window.slice();pixels()
       $('#probe').textContent=frame.spacing?frame.spacing.join(' × ')+' mm':'px'
       $('#ai').inert=false
       if(!stopAI)stopAI=setupAI(dlg,base,t,{push:m=>add(m)},boxes=>{aiBoxes=boxes;draw()})
@@ -163,6 +172,7 @@ export async function openViewer(task,{dlg,esc,modal,mods,states,patientCode,stu
     if(!drag)return
     const [a,b]=drag.p,dx=e.clientX-drag.x,dy=e.clientY-drag.y
     if(mode==='window'){
+      autoWindow=false;$('#preset').value='manual'
       const unit=Math.max(1,drag.wl[0]/250)
       wl=[Math.max(1,drag.wl[0]+dx*unit),drag.wl[1]+dy*unit];pixels();return
     }
@@ -185,7 +195,7 @@ export async function openViewer(task,{dlg,esc,modal,mods,states,patientCode,stu
     else{stop();go(idx+Math.sign(e.deltaY))}
   }
   slider.oninput=()=>{stop();go(+slider.value-1)}
-  $('#preset').onchange=e=>{if(frame){wl=e.target.value?e.target.value.split(',').map(Number):frame.window.slice();pixels()}}
+  $('#preset').onchange=e=>{if(frame){autoWindow=!e.target.value;wl=e.target.value?e.target.value.split(',').map(Number):frame.window.slice();pixels()}}
   $('[name=state]').onchange=()=>dirty=true
   function download(url,ext){
     const link=document.createElement('a');link.href=url;link.download='TSK-'+t.id+'-'+(idx+1)+ext;link.click()
@@ -199,6 +209,7 @@ export async function openViewer(task,{dlg,esc,modal,mods,states,patientCode,stu
     }
     if(k==='next'||k==='prev'){stop();go(idx+(k==='next'?1:-1));return}
     if(!frame)return
+    if(k==='volume'){stop();return reconstruct(t,j=>cache.get(j)||load(j))}
     if(k in tools){choose(k);return}
     if(k==='play'){
       if(timer){stop();return}
@@ -218,7 +229,7 @@ export async function openViewer(task,{dlg,esc,modal,mods,states,patientCode,stu
     if(k==='undo'&&undo.length){selected=-1;redo.push(marks);marks=undo.pop();dirty=true}
     if(k==='redo'&&redo.length){selected=-1;undo.push(marks);marks=redo.pop();dirty=true}
     if(k==='in'||k==='out')zoom=clamp(zoom*(k==='in'?1.25:.8),.3,10)
-    if(k==='fit'){zoom=1;ox=oy=0;wl=frame.window.slice();invert=false;$('#preset').value='';pixels()}
+    if(k==='fit'){autoWindow=true;zoom=1;ox=oy=0;wl=frame.window.slice();invert=false;$('#preset').value='';pixels()}
     if(k==='invert'){invert=!invert;pixels()}
     if(k==='mask'){
       const out=document.createElement('canvas');out.width=c.width;out.height=c.height

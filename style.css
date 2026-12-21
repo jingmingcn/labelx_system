@@ -91,3 +91,17 @@ dialog.reading{width:min(1500px,98vw);max-width:98vw;max-height:97dvh;background
   .reading .actions{position:sticky;bottom:0;background:#0e1624;padding-bottom:6px}
 }
 .reading #error:empty{display:none}
+.reading button[data-tool=volume]{margin-left:auto;background:#164641;border-color:#32887e;color:#9bf7e5}
+dialog.reconstruction{width:1100px}
+.volumeDesk{display:grid;grid-template-columns:minmax(0,1fr) 240px;gap:18px;margin-top:12px}
+.volumeStage{display:grid;place-items:center;min-height:260px;background:black;border-radius:10px;overflow:hidden}
+.volumeStage output{text-align:center;color:#b8d6ed;max-width:380px;padding:20px}
+.volumeStage canvas{width:min(100%,72dvh);height:auto;cursor:grab;touch-action:none;aspect-ratio:1}
+.volumeStage canvas:active{cursor:grabbing}
+.volumeDesk fieldset{padding:0;border:none;margin:0;min-width:0}
+.volumeDesk input{height:22px;accent-color:#64d2c4;margin:2px 0}
+.volumeDesk .dimensions{font-weight:600;color:#92eee2}
+@media(max-width:760px){.volumeDesk{grid-template-columns:1fr;gap:6px}.volumeStage canvas{width:min(100%,46dvh)}.volumeDesk fieldset{display:grid;grid-template-columns:1fr 1fr;gap:8px}.volumeDesk fieldset label{margin:0}}
+.volumeDesk fieldset label{display:flex;flex-direction:column;gap:3px;min-width:0}
+.volumeDesk input[type=range],.volumeDesk select{width:100%;min-width:0}
+.volumeDesk .calibration{color:#c0d2eb}

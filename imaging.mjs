@@ -1,3 +1,4 @@
+import {codecFor,decompress} from './codecs.mjs'
 import dicom from 'dicom-parser'
 
 const fail=message=>{throw Error(message)}
@@ -8,10 +9,12 @@ export function orderSeries(frames){
   for(const key of ['patientID','studyUID','seriesUID','modality','width','height','dicom']){
     if(frames.some(f=>f[key]!==first[key]))fail('Choose one patient, study and series with matching dimensions and modality.')
   }
-  const uids=frames.map(f=>f.uid).filter(Boolean)
+  const uids=frames.filter(f=>f.uid).map(f=>f.uid+'#'+(f.frameNumber||1))
   if(new Set(uids).size!==uids.length)fail('This selection contains duplicate DICOM instances.')
   if(frames.length===1)return 'Single image'
   if(first.dicom){
+    const oneFile=first.file?frames.every(f=>f.file===first.file):first.uid&&frames.every(f=>f.uid===first.uid)
+    if(oneFile&&(frames.some(f=>f.temporal!==first.temporal)||frames.every(f=>!f.xyz)))return 'Frame order'
     if(frames.some(f=>f.orientation||f.xyz)){
       if(!frames.every(f=>finite(f.orientation,6)&&finite(f.xyz,3)&&
         f.orientation.every((v,i)=>Math.abs(v-first.orientation[i])<0.001)))
@@ -20,6 +23,7 @@ export function orderSeries(frames){
       const normal=[b*f-c*e,c*d-a*f,a*e-b*d]
       if(Math.abs(dot(normal,normal)-1)>.01)fail('Invalid DICOM orientation.')
       for(const item of frames)item.position=dot(item.xyz,normal)
+      if(oneFile&&new Set(frames.map(f=>f.position)).size!==frames.length)return 'Frame order'
       frames.sort((x,y)=>x.position-y.position)
       if(frames.some((x,i)=>i&&Math.abs(x.position-frames[i-1].position)<0.0001))
         fail('Repeated slice positions. Import each temporal phase or echo separately.')
@@ -35,48 +39,107 @@ export function orderSeries(frames){
   return 'Numeric filename'
 }
 
-export function parseSlice(bytes,decode=false){
-  let ds
-  try{ds=dicom.parseDicom(bytes)}catch{fail('Not a supported DICOM dataset. Select single-frame, uncompressed grayscale DICOM files.')}
-  const str=k=>ds.string(k)?.trim()||''
-  const num=k=>str(k)?Number(str(k).split('\\')[0]):null
-  const vector=k=>str(k)?str(k).split('\\').map(Number):null
-  const u=k=>ds.uint16(k)
-  const pixel=ds.elements.x7fe00010,width=u('x00280011'),height=u('x00280010'),bits=u('x00280100'),stored=u('x00280101')||bits
-  const photo=str('x00280004')
-  if(!pixel||pixel.encapsulatedPixelData||u('x00280002')!==1||Number(str('x00280008')||1)!==1||
-    ![8,16].includes(bits)||stored>bits||!width||!height||width*height>32000000||
-    pixel.length<width*height*bits/8||!['MONOCHROME1','MONOCHROME2'].includes(photo))
-    fail('Use single-frame uncompressed grayscale DICOM, 8 or 16 bits, up to 32 megapixels.')
-  const spacing=vector('x00280030')
-  const info={width,height,dicom:true,modality:str('x00080060'),patientID:str('x00100020'),
-    studyUID:str('x0020000d'),seriesUID:str('x0020000e'),uid:str('x00080018'),instance:num('x00200013'),
-    orientation:vector('x00200037'),xyz:vector('x00200032'),
-    spacing:finite(spacing,2)&&spacing.every(v=>v>0)?spacing:null}
-  if(!decode)return info
-  const values=new Float32Array(width*height)
-  const sign=u('x00280103'),slope=num('x00281053')??1,intercept=num('x00281052')??0
-  let lo=Infinity,hi=-Infinity
-  for(let i=0;i<values.length;i++){
-    let v=(bits===8?ds.byteArray[pixel.dataOffset+i]:ds.byteArrayParser.readUint16(ds.byteArray,pixel.dataOffset+2*i))&((1<<stored)-1)
-    if(sign&&v>=2**(stored-1))v-=2**stored
-    v=v*slope+intercept
-    values[i]=v;lo=Math.min(lo,v);hi=Math.max(hi,v)
+function item(ds,key,i=0){return ds?.elements[key]?.items?.[i]?.dataSet}
+function offsets(ds,pixel,n){
+  const fragments=pixel.fragments
+  if(!fragments?.length)fail('Missing compressed frame data.')
+  if(pixel.basicOffsetTable?.length===n)return pixel.basicOffsetTable
+  const extended=ds.elements.x7fe00001
+  if(extended?.length===8*n){
+    const view=new DataView(ds.byteArray.buffer,ds.byteArray.byteOffset+extended.dataOffset,extended.length)
+    return Array.from({length:n},(_,i)=>Number(view.getBigUint64(i*8,true)))
   }
-  const center=num('x00281050'),ww=num('x00281051')
-  return {...info,values,inverse:photo==='MONOCHROME1',lo,hi,
-    hu:info.modality==='CT'&&!!str('x00281052')&&!!str('x00281053')&&['','HU'].includes(str('x00281054')),
-    window:ww>=1&&Number.isFinite(center)?[ww,center]:[hi-lo+1,(hi+lo+1)/2]}
+  if(n===1)return [0]
+  if(fragments.length===n)return fragments.map(f=>f.offset)
+  const table=dicom.createJPEGBasicOffsetTable(ds,pixel)
+  if(table.length!==n)fail('Cannot locate all compressed frames.')
+  return table
 }
 
-export async function readFrame(file,pixels=false){
-  if(file.size>80*1024*1024)fail('Each slice must be at most 80 MiB.')
-  if(!/^image\/(png|jpeg)$/.test(file.type))return parseSlice(new Uint8Array(await file.arrayBuffer()),pixels)
+export function dicomSource(bytes){
+  let ds
+  try{ds=dicom.parseDicom(bytes)}catch{fail('Invalid or unsupported DICOM file.')}
+  const str=k=>ds.string(k)?.trim()||''
+  const pixel=ds.elements.x7fe00010,width=ds.uint16('x00280011'),height=ds.uint16('x00280010')
+  const bits=ds.uint16('x00280100'),stored=ds.uint16('x00280101')??bits,sign=ds.uint16('x00280103')
+  const photo=str('x00280004'),count=Number(str('x00280008')||1),length=width*height
+  if(!pixel||ds.uint16('x00280002')!==1||![8,16].includes(bits)||stored<1||stored>bits||!length||
+     length>32000000||!Number.isInteger(count)||count<1||count>10000||!['MONOCHROME1','MONOCHROME2'].includes(photo))
+    fail('Use 8 or 16-bit monochrome DICOM, up to 32 megapixels per frame and 10,000 frames.')
+  const codec=pixel.encapsulatedPixelData?codecFor(str('x00020010')):null
+  const table=codec?offsets(ds,pixel,count):null
+  if(table){
+    const starts=new Set(pixel.fragments.map(f=>f.offset))
+    if(table[0]!==0||table.some((off,i)=>!starts.has(off)||(i>0&&off<=table[i-1])))fail('Cannot locate all compressed frames.')
+  }
+  const totalBytes=length*count*bits/8
+  if(!codec&&(pixel.length<totalBytes||pixel.dataOffset+totalBytes>ds.byteArray.length))fail('Incomplete DICOM pixel data.')
+  const shared=item(ds,'x52009229')
+  const common={width,height,dicom:true,modality:str('x00080060'),patientID:str('x00100020'),
+    studyUID:str('x0020000d'),seriesUID:str('x0020000e'),uid:str('x00080018'),frameOfReference:str('x00200052'),
+    instance:str('x00200013')?Number(str('x00200013')):null}
+  const frames=Array.from({length:count},(_,i)=>{
+    const per=item(ds,'x52009230',i)
+    const value=(group,key)=>item(per,group)?.string(key)?.trim()||item(shared,group)?.string(key)?.trim()||str(key)
+    const vector=(group,key)=>value(group,key)?value(group,key).split('\\').map(Number):null
+    const num=(group,key)=>value(group,key)?Number(value(group,key).split('\\')[0]):null
+    const spacing=vector('x00289110','x00280030')
+    const slope=num('x00289145','x00281053'),intercept=num('x00289145','x00281052')
+    if(!Number.isFinite(slope??1)||!Number.isFinite(intercept??0))fail('Invalid DICOM rescale parameters.')
+    const temporal=item(per,'x00209111')?.uint32('x00209128')??(str('x00200100')||((str('x00181063')||str('x00181065'))?i+1:null))
+    return {...common,frameNumber:i+1,temporal,orientation:vector('x00209116','x00200037'),
+      xyz:vector('x00209113','x00200032'),step:num('x00289110','x00180088'),
+      spacing:finite(spacing,2)&&spacing.every(v=>v>0)?spacing:null,
+      slope:slope??1,intercept:intercept??0,center:num('x00289132','x00281050'),ww:num('x00289132','x00281051'),
+      hu:common.modality==='CT'&&slope!=null&&intercept!=null&&['','HU'].includes(value('x00289145','x00281054'))}
+  })
+  function decode(i=0){
+    const info=frames[i]
+    if(!info)fail('Slice outside series.')
+    function rescale(samples){
+      const {slope,intercept,ww,center}=info,values=new Float32Array(length)
+      const start=pixel.dataOffset+i*length*bits/8
+      let lo=Infinity,hi=-Infinity
+      for(let j=0;j<length;j++){
+        let v=(samples?samples[j]:bits===8?ds.byteArray[start+j]:ds.byteArrayParser.readUint16(ds.byteArray,start+2*j))&((1<<stored)-1)
+        if(sign&&v>=2**(stored-1))v-=2**stored
+        v=v*slope+intercept
+        values[j]=v;lo=Math.min(lo,v);hi=Math.max(hi,v)
+      }
+      return {...info,values,inverse:photo==='MONOCHROME1',lo,hi,
+        window:ww>=1&&Number.isFinite(center)?[ww,center]:[hi-lo+1,(hi+lo+1)/2]}
+    }
+    if(!codec)return rescale()
+    const data=dicom.readEncapsulatedImageFrame(ds,pixel,i,table)
+    return decompress(codec,data,width,height,bits).then(rescale)
+  }
+  return {frames,decode}
+}
+
+export function parseSlice(bytes,decode=false,index=0){
+  const source=dicomSource(bytes)
+  return decode?source.decode(index):source.frames[index]
+}
+
+export async function openSource(file){
+  const large=file.size>80*1024*1024
+  if(file.size>512*1024*1024)fail('Maximum 512 MiB per multi-frame DICOM file.')
+  if(!/^image\/(png|jpeg)$/.test(file.type)){
+    const source=dicomSource(new Uint8Array(await file.arrayBuffer()))
+    if(large&&source.frames.length===1)fail('Maximum 80 MiB per single image.')
+    return source
+  }
+  if(large)fail('Maximum 80 MiB per single image.')
   const bitmap=await createImageBitmap(file)
   const {width,height}=bitmap
-  if(width*height>32000000){bitmap.close();fail('Maximum 32 megapixels per slice.')}
-  if(!pixels){bitmap.close();return {width,height,dicom:false}}
-  return fromBitmap(bitmap)
+  bitmap.close()
+  if(width*height>32000000)fail('Maximum 32 megapixels per slice.')
+  return {frames:[{width,height,dicom:false}],decode:async()=>fromBitmap(await createImageBitmap(file))}
+}
+
+export async function readFrame(file,pixels=false,index=0){
+  const source=await openSource(file)
+  return pixels?source.decode(index):source.frames[index]
 }
 
 export function fromBitmap(bitmap){

@@ -140,7 +140,7 @@ function seriesForm(t,existing){
   const body=`<div class="grid"><label>Coded patient ID<input name="patient" maxlength="64" placeholder="e.g. P-001" value="${esc(patient)}" required></label><label>Study reference<input name="study" maxlength="100" placeholder="e.g. Baseline" value="${esc(study)}" required></label></div>`+input(d.name).replace('>Name','>Series / task name')+
     '<div class="grid">'+fields(d)+`<label>Due date<input type="date" name="due" required value="${d.due}"></label></div>`+
     (t?'':`<label>Series files · select one or more slices<input required type="file" name="image" multiple></label>
-    <p>Choose one series of uncompressed, single-frame DICOM files or numbered PNG/JPEG images. Use de-identified files only. Original metadata is stored. Limit 80 MiB per file.</p><p id="progress" role="status"></p>`)
+    <p>Choose one series of single-frame or multi-frame monochrome DICOM (native, JPEG, JPEG-LS, JPEG 2000 or RLE), or numbered PNG/JPEG images. Use de-identified files only. Original metadata is stored. Limit 512 MiB per multi-frame file or 80 MiB per single image.</p><p id="progress" role="status"></p>`)
   modal(t?'Edit series':'Import series',body,t?'Save changes':'Upload series',async f=>{
     const props={...numbers(f),name:f.name.trim(),due:f.due,patient:f.patient.trim(),study:f.study.trim()}
     if(!props.patient||!props.study||!props.name)throw Error('Enter a patient ID, study and series name.')

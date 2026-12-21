@@ -28,14 +28,23 @@ For a fresh localhost installation, the setup screen lets you choose the first a
 Choose **简体中文** at sign-in or in the navigation bar to switch to Simplified Chinese. Choose **English** to switch back. Each browser remembers its own language. The switch reloads the workspace.
 
 1. In **Patients → Import series**, enter a coded patient ID, project, study reference and series name. Reuse the same project and patient code for subsequent studies. Use **Add series** on the patient page for another sequence. Each series is a separately assigned task. DICOM study UIDs take precedence over the typed study reference for grouping.
-2. Select one series per upload, up to 10,000 files. Use only de-identified images. Voxel stores original metadata and pixels. It does not remove identifiers. Check for burned-in text before sharing images.
-3. Use uncompressed single-frame monochrome 8-bit or 16-bit DICOM. Slices are sorted by image position along the acquisition normal, falling back to unique instance numbers when spatial tags are absent. Separate echoes and temporal phases. Numbered PNG/JPEG files are sorted by filename. Existing single images remain usable. Edit an unlinked task to add a patient code and study.
+2. Select one series per upload, up to 10,000 frames. Use only de-identified images. Voxel stores original metadata and pixels. It does not remove identifiers. Check for burned-in text before sharing images.
+3. Use single-frame or multi-frame monochrome 8-bit or 16-bit DICOM. Supported encodings include native uncompressed pixels, RLE, JPEG Baseline, JPEG Lossless, JPEG-LS and JPEG 2000. Slices are sorted by image position along the acquisition normal, falling back to unique instance numbers when spatial tags are absent. Separate echoes and temporal phases. Numbered PNG/JPEG files are sorted by filename. Existing single images remain usable. Edit an unlinked task to add a patient code and study.
 4. Open **Label**. Scroll or use arrow keys to move through slices. Ctrl + wheel zooms. Use pan, inversion, window/level, playback and CT presets as needed. Draw boxes, ellipses, points, polygons, freehand contours or brush masks. The eraser affects brush strokes. Press Enter to finish a polygon or Esc to cancel drawing. For angles click three points with the vertex second. Distances and areas use DICOM Pixel Spacing when present and pixel units otherwise.
 5. **Copy previous** appends the preceding slice’s marks. Verify them before selecting **Reviewed**. **Save changes** stores annotations, reviewed slices and task status together. Status is a separate manual decision. **Export JSON** includes all slices and zero-based coordinates. **Mask PNG** combines filled regions and brush strokes for the current slice into a binary mask.
 
 Only admins can change the shared provider, API key, model and compatible API base URL under **LLM settings**. AI labeling sends the current rendered slice and prompt to the configured provider after consent. Check the prompt, which starts with the task name. Changing slices discards pending suggestions.
 
-This is a 2D research viewer. Compressed DICOM, enhanced multi-frame volumes and 3D reconstruction are unsupported. Verify ordering, calibration and annotations independently.
+### Multi-frame DICOM and 3D reconstruction
+
+Voxel decodes files in the browser using locally bundled codecs. Enhanced CT and MR imports read shared and per-frame functional groups for position, orientation, spacing, rescale and window settings. A multi-frame object is stored once. Each logical slice has its own annotations and review state. JSON exports include the original one-based DICOM frame number and the zero-based slice index, which may differ after spatial sorting.
+
+For a CT or MRI stack open **Label → 3D reconstruction**. Drag to rotate and scroll to zoom. Choose volume rendering or maximum intensity projection (MIP). Adjust threshold, opacity or the stack clipping plane. **Back to slices** returns to your original annotation session. Rendering uses reconstructed image intensities, independent of the current slice window. It does not send data to an AI provider.
+
+- For responsive previews, each volume axis is sampled at up to 256 voxels. Larger series may omit fine detail. Measurements and labels belong on the original slices.
+- Use a single spatial acquisition with uniform spacing. The viewer checks available geometry and rejects detected mixed phases, repeated positions, gantry shear and nonuniform stacks for 3D. Multi-frame sequences without usable spatial information can be reviewed in frame order. Some stacks with incomplete spacing use approximate proportions and show a warning. Axes follow the source stack.
+- Supported compressed transfer syntax suffixes under `1.2.840.10008.1.2` are `.4.50`, `.4.57`, `.4.70`, `.4.80`, `.4.81`, `.4.90`, `.4.91` and `.5`. Color, video, JPEG Extended, HTJ2K and 4D reconstruction are unsupported.
+- This research viewer has no clinical validation. Verify ordering, calibration and annotations independently.
 
 ## One-command SSH deployment setup
 
@@ -83,6 +92,6 @@ Forward the whole site to 127.0.0.1:4173, preserving the original Host (includin
 
 The server uses ~/.config/voxel-local/workspace.sqlite for projects, tasks, original uploaded image bytes, thumbnails and saved annotations and review progress. Synthetic images are served from public/scans.png. Accounts and provider configuration are separate private files in the same directory. Stop the server before copying the complete directory to a protected backup. Use encrypted storage. Data and provider keys are not encrypted by this app. Signing out or restarting ends sessions.
 
-Click Save changes to commit labels. Pending AI suggestions are excluded. Dashboard data refreshes on focus and every 15 seconds while no dialog is open. After a conflict, export unsaved annotations as JSON, reopen the latest task, and reconcile changes manually. The file limit is 80 MiB per slice.
+Click Save changes to commit labels. Pending AI suggestions are excluded. Dashboard data refreshes on focus and every 15 seconds while no dialog is open. After a conflict, export unsaved annotations as JSON, reopen the latest task, and reconcile changes manually. Single images are limited to 80 MiB. Multi-frame DICOM files up to 512 MiB use 16 MiB chunks above 80 MiB. The browser reassembles the source file in memory. Each frame is limited to 32 megapixels.
 
 Run `npm test` for isolated account, provider, workspace permission, image, migration and conflict checks. This is a research workspace without clinical validation.

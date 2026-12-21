@@ -107,3 +107,40 @@ test('staged series are private, complete and editable across sessions',async()=
   assert.deepEqual(record.frames[1].spacing,[1,.5])
   assert.equal((await post(admin,'tasks/delete',record)).status,200)
 })
+test('multi-frame storage maps logical slices to source files and independent annotations',async()=>{
+  const batch=crypto.randomUUID(),mime='application/dicom'
+  const frame=(idx,frameNumber)=>({idx,frameNumber,width:32,height:16,position:idx,spacing:[1,1]})
+  const files=[Buffer.from('one'),Buffer.from('two')]
+  const upload=(idx,frames)=>post(first,'tasks/slice',{batch,mime,idx,frames},files[idx])
+  assert.equal((await upload(0,[frame(0,1),frame(2,1)])).status,400)
+  assert.equal((await upload(0,[frame(0,2),frame(2,1)])).status,200)
+  assert.equal((await upload(1,[frame(1,1)])).status,200)
+  const task={...fields,batch,patient:'P-02',study:'MR',mod:1,owner,count:3}
+  const {id}=(await post(first,'tasks/commit',task)).data
+  const record=(await post(second,'tasks/read',{id})).data
+  assert.equal(record.fileCount,2)
+  assert.deepEqual(record.frames.map(f=>[f.file,f.frameNumber]),[[0,2],[1,1],[0,1]])
+  for(const slice of [0,1,2])assert.deepEqual((await post(second,'tasks/image',{id,slice})).data,files[slice%2])
+  const marks=[{kind:'point',slice:2,points:[[5,2]],label:'A'}]
+  assert.equal((await post(first,'tasks/annotate',{id,revision:1,marks,reviewed:[2],state:1})).status,200)
+  assert.deepEqual((await post(second,'tasks/read',{id})).data.marks,marks)
+  assert.equal((await post(admin,'tasks/edit',{...record,revision:2,owner:administrator})).status,200)
+  assert.equal((await post(second,'tasks/image',{id,slice:2})).status,404)
+  assert.equal((await post(admin,'tasks/delete',{id,revision:3})).status,200)
+})
+test('multi-part DICOM upload cannot publish before all parts arrive or change after commit',async()=>{
+  const batch=crypto.randomUUID(),mime='application/dicom'
+  const frames=[0,1].map(idx=>({idx,width:64,height:64,frameNumber:idx+1}))
+  const put=part=>post(admin,'tasks/slice',{batch,idx:0,frames,mime,part,parts:2},Buffer.from('part'+part))
+  const commit=()=>post(admin,'tasks/commit',{...fields,batch,patient:'P-03',study:'CT',owner,count:2})
+  assert.equal((await put(0)).status,200)
+  assert.equal((await commit()).status,400)
+  assert.equal((await put(1)).status,200)
+  const {id}=(await commit()).data
+  assert.ok(id)
+  assert.equal((await put(1)).status,400)
+  assert.equal((await post(first,'tasks/read',{id})).data.frames[1].parts,2)
+  for(const part of [0,1])assert.equal((await post(first,'tasks/image',{id,slice:1,part})).data.toString(),'part'+part)
+  assert.equal((await post(first,'tasks/image',{id,slice:1,part:2})).status,400)
+  assert.equal((await post(admin,'tasks/delete',{id,revision:1})).status,200)
+})
