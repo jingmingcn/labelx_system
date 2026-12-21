@@ -25,13 +25,14 @@ export async function labelImage(req,res,request=fetch,dir=configDir,origin=null
   if((origin?new URL(origin).host!==host:!local)||req.headers.origin!==(origin||'http://'+host)||
      req.method!=='POST'||req.headers['content-type']!==type)return fail(403,'Use the configured Voxel origin.')
   req.secureVoxel=!!origin
-  if(upload&&!authenticate(dir,req,res,{},send,fail))return
+  const annotate=req.url==='/tasks/annotate'
+  if((upload||annotate)&&!authenticate(dir,req,res,{},send,fail))return
   let input,bytes
   try {
     let size=0, chunks=[]
     for await(const chunk of req){
       size+=chunk.length
-      if(size>(upload?86*1024*1024:6000000))return fail(413,'Request too large.')
+      if(size>(upload?86*1024*1024:annotate?24*1024*1024:6000000))return fail(413,'Request too large.')
       chunks.push(chunk)
     }
     const raw=Buffer.concat(chunks)

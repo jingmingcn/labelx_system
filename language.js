@@ -196,6 +196,38 @@ Mixed or incomplete slice geometry. Separate localizers and different acquisitio
 Invalid DICOM orientation.|DICOM 方向无效。
 Repeated slice positions. Import each temporal phase or echo separately.|切片位置重复。请分别导入各个时相或回波。
 Cannot order DICOM slices without position or distinct instance numbers.|无法排序。请确保有切片位置或唯一的实例编号。
+MPR · 3D segmentation|多平面重建 · 三维分割
+Axial|轴位
+Coronal|冠状位
+Sagittal|矢状位
+Stack XY|序列 XY
+Stack XZ|序列 XZ
+Stack YZ|序列 YZ
+3D labels|三维标签
+Drag to rotate|拖动旋转
+Paint a segment to see it here.|绘制分割区域后在此预览。
+Navigate|定位
+3D brush|三维画笔
+Active segment|当前分割标签
+Add label|添加标签
+Apply|应用
+Rename|重命名
+Brush radius|画笔半径
+Overlay opacity|叠加不透明度
+Center|居中
+Window width|窗宽
+Window level|窗位
+Outside scan|超出影像范围
+units|单位
+Saved|已保存
+Unsaved changes|尚未保存
+Patient orientation · LPS|患者坐标系 · 左后上（LPS）
+Stack coordinates only. Anatomical orientation is unavailable.|仅显示序列坐标，无法确定解剖方向。
+Scroll to step through a plane. Drag to move the crosshair or paint. Painting replaces other labels. Erasing affects the active label only.|滚轮逐层浏览，拖动定位或绘制。画笔会覆盖其他标签，橡皮擦只擦除当前标签。
+MPR supports up to 134,217,728 voxels. Import a smaller spatial stack.|多平面重建支持约 1.34 亿个体素，请导入更小的空间序列。
+Invalid segment labels.|分割标签无效。
+Invalid segmentation slice.|分割切片无效。
+Invalid segmentation run.|分割范围无效。
 3D reconstruction|三维重建
 Back to slices|返回切片
 Projection|投影方式

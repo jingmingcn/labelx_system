@@ -1,3 +1,5 @@
+import {multiplanar} from './multiplanar.js'
+import {colors} from './mpr.mjs'
 import {reconstruct} from './reconstruction.js'
 import {api} from './provider.js'
 import {scan} from './storage.js'
@@ -14,12 +16,20 @@ export async function openViewer(task,{dlg,esc,modal,mods,states,patientCode,stu
   if(!wait.isConnected||!dlg.open)return
   const n=t.count||1, reviewed=new Set(t.reviewed||[])
   let marks=t.marks,idx=0,frame,zoom=1,ox=0,oy=0,wl,invert=false,mode='rect',draft,drag,dirty=false,seq=0,timer,selected=-1,aiBoxes=[],stopAI
+  let segmentation=t.segmentation,segmentsChanged=false,showSegments=true
+  async function persist(state){
+    if(draft||drag)throw Error('Finish or cancel the current drawing first.')
+    await api('tasks/annotate',{id:t.id,revision:t.revision,state,marks,reviewed:[...reviewed],
+      ...(segmentsChanged?{segmentation}:{})})
+    t.revision++;segmentsChanged=false;dirty=false
+    await refreshWorkspace()
+  }
   const tools={rect:'Box',ellipse:'Ellipse',polygon:'Polygon',freehand:'Contour',brush:'Brush',erase:'Eraser',point:'Point',line:'Ruler',angle:'Angle',pan:'Pan',window:'Window / level'}
   const button=(id,label)=>`<button type="button" data-tool="${id}">${label}</button>`
   const $=s=>dlg.querySelector(s)
   modal(patientCode(t)+' · '+studyName(t),`
   <div class="readtitle" translate="no">${mods[t.mod]} · ${esc(t.name)} · TSK-${t.id}</div>
-  <div class="palette">${Object.entries(tools).map(([k,v])=>button(k,v)).join('')}${n>1&&t.mod!==2?button('volume','3D reconstruction'):''}</div>
+  <div class="palette">${Object.entries(tools).map(([k,v])=>button(k,v)).join('')}${n>1&&t.mod!==2?button('mpr','MPR · 3D segmentation')+button('volume','3D reconstruction'):''}</div>
   <div class="desk"><div class="film"><div class="windowBar"><select id="preset" aria-label="Window preset"><option value="">Auto</option><option value="manual" disabled>Manual</option><option value="400,40">Soft tissue</option><option value="1500,-600">Lung</option><option value="2000,400">Bone</option><option value="80,40">Brain</option></select><span id="wc"></span>${button('invert','Invert')+button('out','−')+button('in','+')+button('fit','Reset view')}</div>
   <div class="viewport"><canvas></canvas><output id="probe"></output></div>
   <div class="timeline">${button('prev','‹')+button('play','Play')}<input type="range" min="1" max="${n}" value="1" aria-label="Slice"><b id="index"></b>${button('next','›')}</div>
@@ -30,13 +40,9 @@ export async function openViewer(task,{dlg,esc,modal,mods,states,patientCode,stu
   <details id="ai"><summary>AI labeling</summary><p id="destination"></p><label>What should AI label?<textarea id="target" maxlength="300"></textarea></label>
   <label class="consent"><input id="consent" type="checkbox">Send only this de-identified slice and prompt to the selected AI provider. Fees may apply.</label>
   <button type="button" id="generate" class="primary">Generate suggestions</button><output></output><div id="suggestions"></div></details>
-  <label>Status<select name="state">${states.map((v,i)=>`<option value="${i}" ${i===t.state?'selected':''}>${v}</option>`).join('')}</select></label>
-  <div class="palette">${button('json','Export JSON')+button('mask','Mask PNG')}</div>
-  <p>Research use only. Verify all measurements and AI suggestions.</p></div></div>`,'Save changes',async f=>{
-    if(draft||drag)throw Error('Finish or cancel the current drawing first.')
-    await api('tasks/annotate',{id:t.id,revision:t.revision,state:+f.state,marks,reviewed:[...reviewed]})
-    dirty=false;await refreshWorkspace()
-  })
+  <label>Status<select name="state" id="statusSelect">${states.map((v,i)=>`<option value="${i}" ${i===t.state?'selected':''}>${v}</option>`).join('')}</select></label>
+  <div class="palette">${button('json','Export JSON')+button('mask','Mask PNG')+button('segments','3D labels')}</div>
+  <p>Research use only. Verify all measurements and AI suggestions.</p></div></div>`,'Save changes',f=>persist(+f.state))
   dlg.className='reading'
   const c=$('canvas'),ctx=c.getContext('2d'),base=document.createElement('canvas'),mask=document.createElement('canvas'),mctx=mask.getContext('2d')
   const viewport=$('.viewport'),slider=$('.timeline input'),undo=[],redo=[],cache=new Map()
@@ -67,12 +73,32 @@ export async function openViewer(task,{dlg,esc,modal,mods,states,patientCode,stu
       if(['polygon','freehand'].includes(kind))g.closePath()
     }
   }
+  function overlay(g,binary=false){
+    const slice=segmentation?.slices.find(s=>s.z===idx)
+    if(!slice)return
+    const {runs}=slice
+    g.save()
+    if(!binary)g.globalAlpha=.48
+    for(let j=0;j<runs.length;j+=3){
+      g.fillStyle=binary?'white':colors[runs[j+2]]
+      const end=runs[j]+runs[j+1]
+      for(let p=runs[j];p<end;){
+        const x=p%c.width,n=Math.min(end-p,c.width-x)
+        g.fillRect(x,Math.floor(p/c.width),n,1)
+        p+=n
+      }
+    }
+    g.restore()
+  }
   function draw(){
     if(!frame)return
     const s=scale()
     c.style.width=c.width*s+'px';c.style.height=c.height*s+'px'
     c.style.transform='translate('+ox+'px,'+oy+'px)'
     ctx.drawImage(base,0,0)
+    tool('segments').hidden=!segmentation
+    tool('segments').classList.toggle('chosen',showSegments)
+    if(showSegments)overlay(ctx)
     mctx.clearRect(0,0,c.width,c.height)
     mctx.lineCap=mctx.lineJoin='round'
     let rows=''
@@ -100,6 +126,12 @@ export async function openViewer(task,{dlg,esc,modal,mods,states,patientCode,stu
     if(!drag)$('#regions').innerHTML=rows
     $('#wc').textContent='W '+Math.round(wl[0])+'  L '+Math.round(wl[1])+' · '+Math.round(zoom*100)+'%'
     $('#summary').textContent=reviewed.size+' / '+n+' '+tr('reviewed')+' · '+marks.filter(onSlice).length+' '+tr('annotations')
+    const runs=segmentation?.slices.find(s=>s.z===idx)?.runs
+    if(runs){
+      const ids=new Set()
+      for(let j=2;j<runs.length;j+=3)ids.add(runs[j])
+      $('#summary').textContent+=' · 3D: '+[...ids].map(id=>segmentation.labels[id-1]).join(', ')
+    }
     tool('review').classList.toggle('chosen',reviewed.has(idx))
     tool('undo').disabled=!undo.length;tool('redo').disabled=!redo.length
     tool('copy').disabled=!idx||!marks.some(m=>m.slice===idx-1||(idx===1&&m.slice==null))
@@ -204,11 +236,21 @@ export async function openViewer(task,{dlg,esc,modal,mods,states,patientCode,stu
     const [k,num]=key.split(':'),i=+num
     if(k==='json'){
       const annotations=marks.map(m=>({...m,slice:m.slice??0,measurement:measurement(m,t.frames?.[m.slice??0]?.spacing)}))
-      const blob=new Blob([JSON.stringify({patient:t.patient,study:t.study,series:t.name,id:t.id,modality:mods[t.mod],studyUID:t.studyUID,seriesUID:t.seriesUID,ordering:t.ordering,frames:t.frames,coordinates:'zero-based [x,y] pixels and zero-based slice',reviewed:[...reviewed],marks:annotations},null,2)],{type:'application/json'})
+      const blob=new Blob([JSON.stringify({patient:t.patient,study:t.study,series:t.name,id:t.id,modality:mods[t.mod],studyUID:t.studyUID,seriesUID:t.seriesUID,ordering:t.ordering,frames:t.frames,coordinates:'zero-based [x,y] pixels and zero-based slice',reviewed:[...reviewed],marks:annotations,segmentation,dimensions:[t.width,t.height,t.count]},null,2)],{type:'application/json'})
       const url=URL.createObjectURL(blob);download(url,'.json');setTimeout(()=>URL.revokeObjectURL(url),5000);return
     }
     if(k==='next'||k==='prev'){stop();go(idx+(k==='next'?1:-1));return}
     if(!frame)return
+    if(k==='segments'){showSegments=!showSegments;draw();return}
+    if(k==='mpr'){
+      stop()
+      if(draft||drag){$('#error').textContent=tr('Finish or cancel the current drawing first.');return}
+      $('#error').textContent=''
+      return multiplanar(t,j=>cache.get(j)||load(j),idx,segmentation,
+        value=>{segmentation=value;dirty=segmentsChanged=showSegments=true},
+        i=>{if(i===idx)draw();else go(i)},
+        async()=>{await persist(+$('#statusSelect').value);render()})
+    }
     if(k==='volume'){stop();return reconstruct(t,j=>cache.get(j)||load(j))}
     if(k in tools){choose(k);return}
     if(k==='play'){
@@ -235,6 +277,7 @@ export async function openViewer(task,{dlg,esc,modal,mods,states,patientCode,stu
       const out=document.createElement('canvas');out.width=c.width;out.height=c.height
       const g=out.getContext('2d');g.fillStyle='black';g.fillRect(0,0,c.width,c.height);g.fillStyle='white';g.drawImage(mask,0,0)
       marks.filter(onSlice).filter(m=>!m.kind||['rect','ellipse','freehand','polygon'].includes(m.kind)).forEach(m=>{path(g,m);g.fill()})
+      overlay(g,true)
       download(out.toDataURL(),'.png')
     }
     draw()

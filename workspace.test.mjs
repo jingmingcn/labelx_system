@@ -144,3 +144,25 @@ test('multi-part DICOM upload cannot publish before all parts arrive or change a
   assert.equal((await post(first,'tasks/image',{id,slice:1,part:2})).status,400)
   assert.equal((await post(admin,'tasks/delete',{id,revision:1})).status,200)
 })
+test('3D labels persist across sessions with task revisions, access checks and native geometry validation',async()=>{
+  const batch=crypto.randomUUID()
+  const frames=[0,1,2].map(idx=>({idx,width:8,height:8,frameNumber:idx+1}))
+  await post(admin,'tasks/slice',{batch,idx:0,frames,mime:'application/dicom'},Buffer.from('test'))
+  const {id}=(await post(admin,'tasks/commit',{...fields,batch,patient:'P',study:'CT',owner,count:3})).data
+  const segmentation={labels:['Region','区域'],slices:[{z:0,runs:[0,5,1,6,2,2]},{z:1,runs:[6,2,2]}]}
+  const save={id,revision:1,state:1,marks:[{kind:'point',slice:1,label:'A',points:[[0,0]]}],segmentation}
+  for(const slice of [{z:3,runs:[0,1,1]},{z:0,runs:[63,2,1]},{z:0,runs:[0,3,1,1,1,2]},{z:0,runs:[0,3,3]}]){
+    assert.equal((await post(first,'tasks/annotate',{...save,segmentation:{...segmentation,slices:[slice]}})).status,400)
+  }
+  assert.equal((await post(first,'tasks/annotate',save)).status,200)
+  assert.equal((await post(second,'tasks/annotate',save)).status,409)
+  const result=(await post(second,'tasks/read',{id})).data
+  assert.deepEqual(result.segmentation,segmentation)
+  assert.equal(result.labeled,2)
+  assert.equal((await post(second,'tasks/annotate',{id,revision:2,state:2,marks:[]})).status,200)
+  assert.deepEqual((await post(first,'tasks/read',{id})).data.segmentation,segmentation)
+  assert.equal((await post(admin,'tasks/edit',{...result,revision:3,owner:administrator})).status,200)
+  assert.equal((await post(first,'tasks/annotate',{...save,revision:4})).status,404)
+  assert.equal((await post(second,'tasks/read',{id})).status,404)
+  assert.equal((await post(admin,'tasks/delete',{id,revision:4})).status,200)
+})

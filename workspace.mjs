@@ -18,6 +18,8 @@ function openDatabase(dir,first){
       CREATE TABLE IF NOT EXISTS tasks(
         id INTEGER PRIMARY KEY AUTOINCREMENT, owner TEXT NOT NULL, revision INTEGER NOT NULL DEFAULT 1,
         metadata TEXT NOT NULL, marks TEXT NOT NULL, mime TEXT, image BLOB, creator TEXT NOT NULL);
+      CREATE TABLE IF NOT EXISTS segmentations(
+        task INTEGER PRIMARY KEY REFERENCES tasks(id) ON DELETE CASCADE, data TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS slices(
         uploader TEXT NOT NULL, batch TEXT NOT NULL, idx INTEGER NOT NULL,
         task INTEGER REFERENCES tasks(id) ON DELETE CASCADE,
@@ -74,6 +76,28 @@ function annotations(marks,count=1){
     }
     return {...mark,points}
   }))
+}
+// Runs are [row-major start, length, one-based label] in each native slice.
+function validateSegments(seg,meta){
+  validate(meta.mod!==2&&meta.count>1&&meta.width*meta.height*meta.count<=128*1024*1024)
+  validate(seg&&Array.isArray(seg.labels)&&seg.labels.length>0&&seg.labels.length<=8&&seg.labels.every(s=>text(s,48)),'Invalid segment labels.')
+  validate(Array.isArray(seg.slices)&&seg.slices.length<=meta.count)
+  let last=-1
+  const slices=seg.slices.map(slice=>{
+    validate(slice&&integer(slice.z,meta.count-1)&&slice.z>last,'Invalid segmentation slice.')
+    last=slice.z
+    const {z,runs}=slice
+    validate(Array.isArray(runs)&&runs.length>0&&runs.length%3===0)
+    let end=0
+    for(let i=0;i<runs.length;i+=3){
+      const start=runs[i],length=runs[i+1],label=runs[i+2]
+      validate(Number.isInteger(start)&&start>=end&&Number.isInteger(length)&&length>0&&
+        start+length<=meta.width*meta.height&&integer(label,seg.labels.length)&&label>0,'Invalid segmentation run.')
+      end=start+length
+    }
+    return {z,runs}
+  })
+  return {labels:seg.labels,slices}
 }
 function caseInfo(b){
   validate(text(b.patient,64)&&text(b.study,100),'Enter a coded patient ID and study.')
@@ -228,7 +252,8 @@ function store(db,users,user,route,b,bytes){
   if(route==='/tasks/read'){
     const {marks}=db.prepare('SELECT marks FROM tasks WHERE id=?').get(b.id)
     const frames=meta.count?db.prepare(mapped?'SELECT info FROM frame_map WHERE task=? ORDER BY idx':'SELECT info FROM slices WHERE task=? ORDER BY idx').all(b.id).map(f=>JSON.parse(f.info)):null
-    return {...meta,id:b.id,owner:row.owner,revision:row.revision,marks:JSON.parse(marks),frames}
+    const segmentation=JSON.parse(db.prepare('SELECT data FROM segmentations WHERE task=?').get(b.id)?.data||'null')
+    return {...meta,id:b.id,owner:row.owner,revision:row.revision,marks:JSON.parse(marks),frames,segmentation}
   }
   if(route==='/tasks/image'){
     validate(integer(b.slice??0,(meta.count||1)-1),'Slice outside series.')
@@ -260,7 +285,14 @@ function store(db,users,user,route,b,bytes){
       validate(Array.isArray(b.reviewed)&&b.reviewed.every(i=>integer(i,(meta.count||1)-1)))
       meta.reviewed=[...new Set(b.reviewed)]
     }
-    meta.labeled=new Set(b.marks.map(m=>m.slice??0)).size
+    let segmentation
+    if(b.segmentation!==undefined){
+      segmentation=validateSegments(b.segmentation,meta)
+      db.prepare('INSERT OR REPLACE INTO segmentations(task,data) VALUES(?,?)').run(b.id,JSON.stringify(segmentation))
+    }else segmentation=JSON.parse(db.prepare('SELECT data FROM segmentations WHERE task=?').get(b.id)?.data||'null')
+    const labeled=new Set(b.marks.map(m=>m.slice??0))
+    for(const {z} of segmentation?.slices||[])labeled.add(z)
+    meta.labeled=labeled.size
     meta.state=b.state
     db.prepare('UPDATE tasks SET metadata=?,marks=?,revision=revision+1 WHERE id=?').run(JSON.stringify(meta),saved,b.id)
   }else return {status:404,error:'Unknown route.'}

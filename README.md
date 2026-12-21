@@ -46,6 +46,18 @@ For a CT or MRI stack open **Label → 3D reconstruction**. Drag to rotate and s
 - Supported compressed transfer syntax suffixes under `1.2.840.10008.1.2` are `.4.50`, `.4.57`, `.4.70`, `.4.80`, `.4.81`, `.4.90`, `.4.91` and `.5`. Color, video, JPEG Extended, HTJ2K and 4D reconstruction are unsupported.
 - This research viewer has no clinical validation. Verify ordering, calibration and annotations independently.
 
+### Multiplanar reconstruction and 3D segmentation
+
+Open a CT or MRI series with at least two slices and choose **Label → MPR · 3D segmentation** (多平面重建 · 三维分割). Use de-identified data. This is a research tool.
+
+1. In **Navigate**, drag the shared crosshair in any view. Scroll over a plane or move its slider to step through it. Use **Center** to jump to the middle. Window width and level apply to all views.
+2. With calibrated DICOM orientation and ordered image positions, the views show axial, coronal and sagittal reformats with LPS direction markers. If geometry is incomplete the panels use stack XY, XZ and YZ coordinates without anatomical markers. Check the orientation and spacing warning before painting.
+3. Choose **Add label**, enter a name and click **Apply**. Up to eight color-coded labels share a single native-resolution voxel map. **3D brush** paints a sphere along your stroke, including neighboring slices within the radius. The radius is in millimeters with calibrated spacing and approximate units otherwise. Painting replaces previous labels. **Eraser** removes only the active label. Undo and redo apply to strokes within this MPR session.
+4. Drag the 3D label preview to rotate it. The preview fits the occupied mask. Inspect the original slices for detail. **Back to slices** keeps edits in the viewer and returns to the crosshair’s source slice. Toggle the overlay with **3D labels**. Existing 2D annotations stay separate.
+5. **Save changes** in either view commits the mask, 2D annotations, review flags and task status together. Saving checks the assignment and task revision. If another user has saved a newer version, export your draft as JSON before reopening the task.
+
+MPR needs a uniform spatial stack with at most 134,217,728 voxels and enough browser memory for a floating-point intensity volume and a one-byte label map. Reformatting uses trilinear intensity sampling and nearest-neighbor labels. The combined annotation request limit is 24 MiB. **Export JSON** includes dimensions and segmentation labels. For each zero-based source slice `z`, `runs` contains repeated triples of zero-based row-major start offset, length, and one-based label ID. Unlisted voxels are background. **Mask PNG** combines the current slice’s filled 2D regions and 3D labels into one binary image.
+
 ## One-command SSH deployment setup
 
 From a trusted workstation with GitHub CLI authenticated and the server host key verified, run the following against a healthy Compose deployment.
