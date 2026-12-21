@@ -58,3 +58,10 @@ class Deployment(unittest.TestCase):
             with self.assertRaises(RuntimeError):
                 d.deploy('deploy '+DIGEST)
             activate.assert_not_called()
+
+    def test_read_only_probe(self):
+        with patch.object(d,'current',return_value=BEFORE), patch.object(d,'validate_config') as validate, \
+             patch.object(d,'run') as run:
+            d.deploy('check')
+            validate.assert_called_once_with('check',BEFORE[1],BEFORE[2])
+            run.assert_not_called()

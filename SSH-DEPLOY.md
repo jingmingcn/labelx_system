@@ -2,6 +2,26 @@
 
 The [publish workflow](https://github.com/jingmingcn/labelx_system/actions/workflows/publish.yml) builds and tests the image on main and verifies the AMD64 and ARM64 manifest in GHCR. Once enabled, a separate GitHub Actions job sends the verified image digest to the Linux host over SSH. The job skips superseded commits. Keep main and the production environment restricted to trusted maintainers.
 
+## One-command setup
+
+Run this from the checkout on a trusted administration computer with Python 3.9+, OpenSSH and GitHub CLI. The Linux host should already have one healthy Voxel Compose app, an existing `.env` and a named workspace volume. The SSH user must be able to run Docker directly or through existing non-interactive sudo. The script does not start containers, change the firewall or edit application settings.
+
+1. Sign in with `gh auth login` using an account allowed to manage Actions environment secrets and repository variables for `jingmingcn/labelx_system`.
+2. Verify the Linux host's Ed25519 fingerprint through an independent trusted channel. Connect once with the normal administration key so the verified entry is in `~/.ssh/known_hosts`. The script does not trust a new key automatically.
+3. Run the command below with your SSH target and Voxel browser hostname. The default directory is `/opt/voxel` and the default SSH port is 22.
+
+```sh
+python3 scripts/setup-deploy.py deploy@server.example.org --domain voxel.example.org
+```
+
+Use `--directory /absolute/path`, `--port 2222`, `--identity ~/.ssh/admin_key` or `--known-hosts /path/to/known_hosts` if needed. Add `--sudo` only when Docker requires passwordless sudo. In that mode the helper is root-owned under `/usr/local/bin`. The forced SSH command uses sudo only to run the helper. No sudo rules or group memberships are changed.
+
+The script checks the production environment's main-only branch policy, generates a temporary Ed25519 key pair, installs a forced command and verifies the running app's health, mount and origin over a second connection. It disables automatic deployment while setting all five environment secrets via GitHub CLI standard input, then enables it. The private key is removed locally when setup exits. No SSH credentials belong in the checkout or workflow YAML.
+
+Existing deployment settings require explicit `--rotate`. On the same host the old managed key is retired after success. Revoke obsolete keys separately if changing hosts. If secret upload is interrupted, inspect the environment, rerun with `--rotate` and verify deployment with a workflow run. The setup command itself does not publish a new image.
+
+## Manual alternative
+
 ## Prepare the existing host
 
 Start with a [working Compose installation](DEPLOY.md). Take a protected backup before the first rollout and before changes to the database format. Use the existing Compose directory and project name. The example below assumes `/opt/voxel`. Replace that path everywhere with your actual absolute path.
@@ -38,7 +58,7 @@ Append **one line** to the Linux deployment account's `~/.ssh/authorized_keys`. 
 restrict,command="/usr/bin/python3 -I /usr/local/bin/voxel-deploy /opt/voxel" ssh-ed25519 REPLACE_WITH_PUBLIC_KEY voxel-actions
 ```
 
-The helper accepts only `deploy sha256:<64 lowercase hex digits>` and fixes the repository to Voxel. It never executes shell text supplied by the client. Protect the deployment directory against writes by other users.
+The helper accepts a read-only `check` or `deploy sha256:<64 lowercase hex digits>` and fixes the repository to Voxel. It never executes shell text supplied by the client. Protect the deployment directory against writes by other users.
 
 ## Configure GitHub
 

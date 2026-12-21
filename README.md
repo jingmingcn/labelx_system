@@ -8,6 +8,31 @@ For macOS LAN mode, follow the [local HTTPS setup guide](lan-client/SETUP.md). T
 
 Run on one host using Node 22.15+ with node:sqlite. The host's OS account owns the data. Use one server process per workspace.
 
+## First administrator sign-in
+
+The Docker initialization command creates the username **`admin`**. There is no shared default password. Open the HTTPS address you configured for Voxel and use the initial password for your installation.
+
+- **Interactive Docker setup** prints a generated password once in the terminal. If you provided a password through standard input, use that password instead.
+- **Server installation with a root-only password file** lets the server administrator retrieve the initial password over SSH. Substitute the SSH login and host below. The standard interactive Docker command does not create this file.
+
+```sh
+ssh user@server.example.org 'sudo cat /root/voxel-initial-password'
+```
+
+After signing in, open the profile menu and choose **Change password**. Save the new password securely and verify it works before removing any initial password file. The file does not track password changes. Use **Team → Create user** for individual accounts. Never paste passwords or deployment keys into Git, issues or chat.
+
+For a fresh localhost installation, the setup screen lets you choose the first administrator's username and password. Redeploying preserves existing accounts.
+
+## One-command SSH deployment setup
+
+From a trusted workstation with GitHub CLI authenticated and the server host key verified, run the following against a healthy Compose deployment.
+
+```sh
+python3 scripts/setup-deploy.py deploy@server.example.org --domain voxel.example.org
+```
+
+Use `--sudo` if the deployment account needs passwordless sudo for Docker. The script configures a restricted deployment key and GitHub Actions secrets. See the [SSH setup guide](SSH-DEPLOY.md) for prerequisites and rotation.
+
 ## Start locally and migrate
 
 1. Run `npm ci` if dependencies are missing, then `npm run dev`. Open http://localhost:5173 on the host. Create the first admin if prompted.

@@ -55,6 +55,11 @@ def activate(tag, expected):
 
 
 def deploy(command):
+    if command == "check":
+        _, volume, origin = current()
+        validate_config("check", volume, origin)
+        print("voxel-ready " + origin)
+        return
     match = re.fullmatch(r"deploy (sha256:[0-9a-f]{64})", command)
     if not match:
         raise RuntimeError("Expected deploy followed by an image digest.")
