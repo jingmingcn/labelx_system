@@ -8,6 +8,8 @@
 !public/
 public/*
 !public/scans.png
+!public/favicon.svg
+!public/favicon.ico
 !scripts/
 scripts/*
 !scripts/init-admin.mjs

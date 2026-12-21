@@ -44,6 +44,7 @@ function openDatabase(dir,first){
           .run(id,first,JSON.stringify(meta),first)
       }
     }
+    initializeExams(db)
     return db
   }catch(e){db.close();throw e}
 }
@@ -103,6 +104,77 @@ function caseInfo(b){
   validate(text(b.patient,64)&&text(b.study,100),'Enter a coded patient ID and study.')
   return {patient:b.patient.trim(),study:b.study.trim()}
 }
+function examDetails(b){
+  const {study}=b,examDate=b.examDate??'',diagnosis=b.diagnosis??''
+  validate(text(study,100),'Enter an exam reference.')
+  validate(typeof diagnosis==='string'&&diagnosis.length<=500,'Diagnosis must be at most 500 characters.')
+  validate(typeof examDate==='string'&&(!examDate||(/^\d{4}-\d{2}-\d{2}$/.test(examDate)&&
+    Number.isFinite(Date.parse(examDate))&&new Date(examDate).toISOString().slice(0,10)===examDate)),'Invalid exam date.')
+  return [study.trim(),examDate,diagnosis.trim()]
+}
+
+function createExam(db,meta,creator,details){
+  const {lastInsertRowid}=db.prepare('INSERT INTO exams(project,patient,studyUID,creator,study,examDate,diagnosis) VALUES(?,?,?,?,?,?,?)')
+    .run(meta.project,meta.patient,meta.studyUID||null,creator,...examDetails(details))
+  return lastInsertRowid
+}
+
+// Preserve existing grouping within a project. A study UID takes precedence over a typed reference.
+function initializeExams(db){
+  if(db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='task_exams'").get())return
+  db.exec(`CREATE TABLE exams(
+    id INTEGER PRIMARY KEY AUTOINCREMENT,project INTEGER NOT NULL REFERENCES projects(id),
+    patient TEXT NOT NULL,studyUID TEXT,creator TEXT NOT NULL,study TEXT NOT NULL,
+    examDate TEXT NOT NULL,diagnosis TEXT NOT NULL,revision INTEGER NOT NULL DEFAULT 1);
+    CREATE UNIQUE INDEX exam_study ON exams(project,patient,studyUID) WHERE studyUID IS NOT NULL;
+    CREATE TABLE task_exams(task INTEGER PRIMARY KEY REFERENCES tasks(id) ON DELETE CASCADE,
+      exam INTEGER NOT NULL REFERENCES exams(id));
+    CREATE INDEX exam_members ON task_exams(exam);
+    CREATE TRIGGER remove_empty_exam AFTER DELETE ON task_exams BEGIN
+      DELETE FROM exams WHERE id=OLD.exam AND NOT EXISTS(SELECT 1 FROM task_exams WHERE exam=OLD.exam);
+    END;`)
+  const groups=new Map()
+  const link=db.prepare('INSERT INTO task_exams(task,exam) VALUES(?,?)')
+  for(const row of db.prepare('SELECT id,creator,metadata FROM tasks ORDER BY id DESC').all()){
+    const meta=JSON.parse(row.metadata)
+    if(meta.sample!=null&&!meta.patient){
+      meta.patient='DEMO-'+String(meta.sample+1).padStart(3,'0')
+      meta.study='Synthetic study '+(1+Math.floor((1048-row.id)/9))
+    }
+    if(!meta.patient||!meta.study)continue
+    const key=JSON.stringify([meta.project,meta.patient,meta.studyUID||null,meta.studyUID?null:meta.study])
+    if(!groups.has(key))groups.set(key,createExam(db,meta,row.creator,meta))
+    link.run(row.id,groups.get(key))
+  }
+}
+
+const examJoin='SELECT e.* FROM exams e JOIN task_exams x ON e.id=x.exam JOIN tasks t ON x.task=t.id WHERE '
+const examSQL=examJoin+'x.task=?'
+function examFields(exam,user){
+  return exam?{patient:exam.patient,examId:exam.id,examRevision:exam.revision,study:exam.study,examDate:exam.examDate,
+    diagnosis:exam.diagnosis,canEditExam:user.role==='admin'||user.id===exam.creator}:{}
+}
+function linkExam(db,id,meta,b,user){
+  let exam
+  if(b.parentTask!=null){
+    validate(integer(b.parentTask,Number.MAX_SAFE_INTEGER))
+    exam=db.prepare(examSQL+' AND (? OR t.owner=?)').get(b.parentTask,Number(user.role==='admin'),user.id)
+    validate(exam&&exam.id===b.examId&&exam.project===meta.project&&exam.patient===meta.patient,'Select an available exam for this patient.')
+    validate(!meta.studyUID||!exam.studyUID||meta.studyUID===exam.studyUID,'Different DICOM study. Create a new exam for this series.')
+  }
+  if(meta.studyUID){
+    const existing=db.prepare('SELECT id FROM exams WHERE project=? AND patient=? AND studyUID=?').get(meta.project,meta.patient,meta.studyUID)
+    if(existing&&existing.id!==exam?.id){
+      validate(!exam&&!b.newExam,'This DICOM study already has an exam. Use Add series on that exam.')
+      exam=db.prepare(examJoin+'e.id=?'+' AND (? OR t.owner=?)').get(existing.id,Number(user.role==='admin'),user.id)
+      validate(exam,'Select an available exam for this patient.')
+    }
+    if(exam&&!exam.studyUID)db.prepare('UPDATE exams SET studyUID=? WHERE id=?').run(meta.studyUID,exam.id)
+  }
+  const examId=exam?.id??createExam(db,meta,user.id,{...b,study:meta.study})
+  db.prepare('INSERT INTO task_exams(task,exam) VALUES(?,?)').run(id,examId)
+}
+
 function fileInfo(b,bytes){
   validate(bytes?.length>0&&bytes.length<=80*1024*1024,'Choose a slice up to 80 MiB.')
   validate(['image/png','image/jpeg','application/dicom'].includes(b.mime))
@@ -149,8 +221,9 @@ function store(db,users,user,route,b,bytes){
   const columns='id,owner,revision,metadata,creator'
   if(route==='/workspace'){
     const projects=db.prepare('SELECT name FROM projects ORDER BY id').all().map(p=>p.name)
+    const exam=db.prepare(examSQL)
     const tasks=db.prepare('SELECT '+columns+' FROM tasks '+(admin?'':'WHERE owner=?')+' ORDER BY id DESC')
-      .all(...(admin?[]:[user.id])).map(({metadata,...row})=>({...JSON.parse(metadata),...row}))
+      .all(...(admin?[]:[user.id])).map(({metadata,...row})=>({...JSON.parse(metadata),...row,...examFields(exam.get(row.id),user)}))
     return {tasks,projects}
   }
   if(route==='/projects')return {id:project(db,b.name)}
@@ -206,6 +279,7 @@ function store(db,users,user,route,b,bytes){
       studyUID:text(b.studyUID,80)?b.studyUID:null,seriesUID:text(b.seriesUID,80)?b.seriesUID:null,
       ordering:text(b.ordering,48)?b.ordering:'File order'}
     const {lastInsertRowid:id}=db.prepare("INSERT INTO tasks(owner,metadata,marks,creator) VALUES(?,?,'[]',?)").run(owner,JSON.stringify(meta),user.id)
+    linkExam(db,id,meta,b,user)
     if(fileCount<count){
       const add=db.prepare('INSERT INTO frame_map(task,idx,file,info) VALUES(?,?,?,?)')
       for(const [idx,f] of frames)add.run(id,idx,f.file,JSON.stringify(f))
@@ -231,6 +305,7 @@ function store(db,users,user,route,b,bytes){
       validate(integer(b.id,1048)&&b.id>=1025)
       const old=db.prepare('SELECT revision FROM tasks WHERE id=?').get(b.id)
       if(old?.revision===1){
+        db.prepare('DELETE FROM task_exams WHERE task=?').run(b.id)
         db.prepare('UPDATE tasks SET owner=?,metadata=?,marks=?,revision=2 WHERE id=?').run(owner,JSON.stringify(meta),marks,b.id)
         return {id:b.id}
       }
@@ -253,7 +328,7 @@ function store(db,users,user,route,b,bytes){
     const {marks}=db.prepare('SELECT marks FROM tasks WHERE id=?').get(b.id)
     const frames=meta.count?db.prepare(mapped?'SELECT info FROM frame_map WHERE task=? ORDER BY idx':'SELECT info FROM slices WHERE task=? ORDER BY idx').all(b.id).map(f=>JSON.parse(f.info)):null
     const segmentation=JSON.parse(db.prepare('SELECT data FROM segmentations WHERE task=?').get(b.id)?.data||'null')
-    return {...meta,id:b.id,owner:row.owner,revision:row.revision,marks:JSON.parse(marks),frames,segmentation}
+    return {...meta,...examFields(db.prepare(examSQL).get(b.id),user),id:b.id,owner:row.owner,revision:row.revision,marks:JSON.parse(marks),frames,segmentation}
   }
   if(route==='/tasks/image'){
     validate(integer(b.slice??0,(meta.count||1)-1),'Slice outside series.')
@@ -269,14 +344,30 @@ function store(db,users,user,route,b,bytes){
     return file
   }
   if(row.revision!==b.revision)return {status:409,error:'This task changed elsewhere. Export any unsaved labels, then close and reopen the task.'}
+  if(route==='/tasks/exam'){
+    const exam=db.prepare(examSQL).get(b.id)
+    validate(exam&&exam.id===b.examId,'Select an available exam for this patient.')
+    if(!admin&&exam.creator!==user.id)return {status:403,error:'Only the creator or an admin can edit this exam.'}
+    if(exam.revision!==b.examRevision)return {status:409,error:'Exam changed elsewhere. Reload before editing.'}
+    db.prepare('UPDATE exams SET study=?,examDate=?,diagnosis=?,revision=revision+1 WHERE id=?').run(...examDetails(b),exam.id)
+    return {ok:true}
+  }
   if(route==='/tasks/delete'){
     if(!admin&&row.creator!==user.id)return {status:403,error:'Only the creator or an admin can delete this task.'}
     db.prepare('DELETE FROM tasks WHERE id=?').run(b.id)
   }else if(route==='/tasks/edit'){
     validate(b.owner===row.owner||(admin&&users.some(u=>u.id===b.owner&&!u.disabled)),'Only admins can reassign tasks to active users.')
+    const exam=db.prepare(examSQL).get(b.id)
+    if(exam)Object.assign(meta,{patient:exam.patient,study:exam.study})
     if(b.patient||b.study)Object.assign(meta,caseInfo(b))
     if(meta.count)validate(b.mod===meta.mod,'Series modality cannot change.')
     Object.assign(meta,metadata(b,db))
+    if(exam&&exam.patient===meta.patient&&exam.project===meta.project){
+      meta.study=exam.study
+    }else if(meta.patient){
+      if(exam)db.prepare('DELETE FROM task_exams WHERE task=?').run(b.id)
+      linkExam(db,b.id,meta,{study:meta.study,newExam:true},user)
+    }
     db.prepare('UPDATE tasks SET owner=?,metadata=?,revision=revision+1 WHERE id=?').run(b.owner,JSON.stringify(meta),b.id)
   }else if(route==='/tasks/annotate'){
     validate(integer(b.state,3))

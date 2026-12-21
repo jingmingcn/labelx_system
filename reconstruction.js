@@ -7,7 +7,7 @@ export async function reconstruct(task,load){
   const slider=(name,title,min,max,value)=>`<label>${title}<input type="range" name="${name}" min="${min}" max="${max}" value="${value}"></label>`
   dialog.innerHTML=`<div class="title"><h2>3D reconstruction</h2><button>Back to slices</button></div>
     <div class="volumeDesk"><div class="volumeStage"><canvas hidden></canvas><output role="status"></output></div>
-    <div><p class="dimensions"></p><p class="calibration"></p>
+    <div><p class="volume-case" translate="no"></p><p class="dimensions"></p><p class="calibration"></p>
     <fieldset disabled><label>Projection<select><option value="volume">Volume rendering</option><option value="mip">Maximum intensity</option></select></label>
     ${slider('threshold','Threshold',0,99,20)}${slider('opacity','Opacity',1,160,42)}
     ${slider('cut','Clip stack',0,99,0)}${slider('zoom','Zoom',50,350,120)}
@@ -16,6 +16,7 @@ export async function reconstruct(task,load){
     <p>Downsampled preview only. Annotate and measure on the original slices.</p></div></div>`
   document.body.append(dialog)
   const $=s=>dialog.querySelector(s),canvas=$('canvas'),status=$('output')
+  $('.volume-case').textContent=[task.patient,task.study,task.examDate,task.name,'TSK-'+task.id].filter(Boolean).join(' · ')
   let worker,timeout
   $('.title button').onclick=()=>dialog.close()
   dialog.onclose=()=>{clearTimeout(timeout);worker?.terminate();dialog.remove()}

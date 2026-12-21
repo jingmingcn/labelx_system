@@ -1,3 +1,4 @@
+import {DatabaseSync} from 'node:sqlite'
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {mkdtempSync,rmSync,readFileSync} from 'node:fs'
@@ -11,7 +12,7 @@ const dir=mkdtempSync(join(tmpdir(),'voxel-workspace-'))
 test.after(()=>rmSync(dir,{recursive:true,force:true}))
 const image=readFileSync('public/scans.png')
 const https='https://voxel.example.org'
-async function post(cookie,path,input={},file,origin='http://localhost:5173',site=null){
+async function post(cookie,path,input={},file,origin='http://localhost:5173',site=null,storage=dir){
   const req=Readable.from(file?[Buffer.from(JSON.stringify(input)+'\n'),file]:[Buffer.from(JSON.stringify(input))])
   req.method='POST'
   req.headers={host:site?new URL(site).host:'localhost:5173',origin,cookie,'content-type':file?'application/octet-stream':'application/json'}
@@ -20,7 +21,7 @@ async function post(cookie,path,input={},file,origin='http://localhost:5173',sit
   res.setHeader=(key,val)=>{if(key==='Set-Cookie')res.cookie=val}
   res.writeHead=(status,headers)=>{res.status=status;res.headers=headers}
   res.end=raw=>{res.data=res.headers['Content-Type']==='application/json'?JSON.parse(raw):Buffer.from(raw)}
-  await labelImage(req,res,fetch,dir,site)
+  await labelImage(req,res,fetch,storage,site)
   return res
 }
 const reader={name:'Reader',username:'reader',role:'labeler',password:'test-credential'}
@@ -165,4 +166,71 @@ test('3D labels persist across sessions with task revisions, access checks and n
   assert.equal((await post(first,'tasks/annotate',{...save,revision:4})).status,404)
   assert.equal((await post(second,'tasks/read',{id})).status,404)
   assert.equal((await post(admin,'tasks/delete',{id,revision:4})).status,200)
+})
+
+test('distinct exams share a patient, each with independent series and shared exam details',async()=>{
+  const patient='P-EXAMS',study='Follow-up',studyUID='1.2.34'
+  async function upload(overrides={},session=admin){
+    const batch=crypto.randomUUID()
+    for(const idx of [0,1]){
+      const part=await post(session,'tasks/slice',{batch,idx,width:512,height:512,mime:fields.mime},image)
+      assert.equal(part.status,200)
+    }
+    return post(session,'tasks/commit',{...fields,batch,patient,study,studyUID,count:2,owner,...overrides})
+  }
+  const read=async id=>(await post(second,'tasks/read',{id})).data
+  const a=await read((await upload({newExam:true,examDate:'2026-01-10',diagnosis:'Initial'})).data.id)
+  assert.ok(a.examId)
+  const parent={parentTask:a.id,examId:a.examId}
+  const b=await read((await upload({...parent,name:'Other sequence'})).data.id)
+  const c=await read((await upload({newExam:true,studyUID:'1.2.35'})).data.id)
+  assert.equal(a.examId,b.examId)
+  assert.equal(b.diagnosis,'Initial')
+  assert.notEqual(a.examId,c.examId)
+  assert.equal(b.frames.length,2)
+  assert.equal((await upload({...parent,studyUID:'1.2.36'})).status,400)
+  assert.equal((await upload({...parent,patient:'Other'})).status,400)
+  assert.equal((await upload({newExam:true})).status,400)
+  assert.equal((await upload({newExam:true,studyUID:null,examDate:'2026-02-30'})).status,400)
+  const privateId=(await upload({owner:administrator,studyUID:null})).data.id
+  assert.equal((await upload({parentTask:privateId,examId:a.examId,studyUID:null},first)).status,400)
+  const edit={id:a.id,revision:a.revision,examRevision:a.examRevision,examId:a.examId,study:'Updated',diagnosis:'Reviewed',examDate:'2026-01-11'}
+  assert.equal((await post(first,'tasks/exam',edit)).status,403)
+  assert.equal((await post(admin,'tasks/exam',edit)).status,200)
+  assert.equal((await post(admin,'tasks/exam',edit)).status,409)
+  assert.equal((await read(b.id)).diagnosis,'Reviewed')
+  assert.equal((await read(b.id)).examDate,edit.examDate)
+  assert.equal((await read(c.id)).diagnosis,'')
+  assert.equal((await post(admin,'tasks/delete',{id:a.id,revision:a.revision})).status,200)
+  assert.equal((await read(b.id)).study,'Updated')
+  assert.equal((await post(admin,'tasks/delete',{id:b.id,revision:b.revision})).status,200)
+  assert.equal((await upload({newExam:true})).status,200)
+})
+
+test('first launch migrates legacy study groups without changing stored marks or revisions',async()=>{
+  const legacy=mkdtempSync(join(dir,'legacy-'))
+  const request=(cookie,path,input)=>post(cookie,path,input,null,'http://localhost:5173',null,legacy)
+  const setup=await request(null,'setup',{...reader,username:'legacyadmin'})
+  const creator=setup.data.user.id
+  const db=new DatabaseSync(join(legacy,'workspace.sqlite'))
+  const marks=[{kind:'angle',label:'A',points:[[1,0],[0,0],[0,1]]}]
+  try{
+    db.exec(`CREATE TABLE projects(id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE);
+      INSERT INTO projects VALUES(0,'First'),(1,'Second');
+      CREATE TABLE tasks(id INTEGER PRIMARY KEY AUTOINCREMENT,owner TEXT NOT NULL,revision INTEGER NOT NULL DEFAULT 1,
+        metadata TEXT NOT NULL,marks TEXT NOT NULL,mime TEXT,image BLOB,creator TEXT NOT NULL);`)
+    const insert=db.prepare('INSERT INTO tasks(owner,creator,revision,metadata,marks) VALUES(?,?,7,?,?)')
+    for(const overrides of [{},{},{project:1},{patient:'Other'},{studyUID:'1.1'},{studyUID:'1.1',study:'Other name'},{studyUID:'1.2'}]){
+      insert.run(creator,creator,JSON.stringify({...fields,patient:'Legacy',study:'First',...overrides}),JSON.stringify(marks))
+    }
+  }finally{db.close()}
+  const list=async()=>(await request(setup.cookie,'workspace',{})).data.tasks.map(t=>t.examId)
+  const ids=await list()
+  assert.equal(new Set(ids).size,5)
+  assert.equal(ids[1],ids[2])
+  assert.equal(ids[5],ids[6])
+  assert.deepEqual(await list(),ids)
+  const saved=(await request(setup.cookie,'tasks/read',{id:1})).data
+  assert.deepEqual(saved.marks,marks)
+  assert.equal(saved.revision,7)
 })

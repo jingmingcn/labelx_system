@@ -21,7 +21,7 @@ const tls=!!(VOXEL_CERT||VOXEL_KEY)
 if(tls&&(!url||!VOXEL_CERT||!VOXEL_KEY))throw Error('Set VOXEL_ORIGIN, VOXEL_CERT and VOXEL_KEY together.')
 const root=new URL('./dist/',import.meta.url)
 if(!existsSync(new URL('index.html',root)))throw Error('Run npm run build first.')
-const types={html:'text/html; charset=utf-8',js:'text/javascript',css:'text/css',png:'image/png',woff2:'font/woff2'}
+const types={html:'text/html; charset=utf-8',js:'text/javascript',css:'text/css',png:'image/png',svg:'image/svg+xml',ico:'image/x-icon',woff2:'font/woff2'}
 async function handler(req,res){
   if(req.url==='/healthz'&&req.method==='GET'){
     res.writeHead(200,{'Cache-Control':'no-store'})
@@ -45,7 +45,7 @@ async function handler(req,res){
     }
     const path=req.url.split('?')[0]
     const name=path==='/'?'index.html':path.slice(1)
-    if(!['GET','HEAD'].includes(req.method)||! /^(index\.html|scans\.png|assets\/[\w.-]+\.(js|css|woff2))$/.test(name)){
+    if(!['GET','HEAD'].includes(req.method)||! /^(index\.html|scans\.png|favicon\.(svg|ico)|assets\/[\w.-]+\.(js|css|woff2))$/.test(name)){
       res.writeHead(404);return res.end()
     }
     const file=new URL(name,root)

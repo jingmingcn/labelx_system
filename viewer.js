@@ -7,7 +7,7 @@ import {openSource,fromBitmap,measurement,renderPixels} from './imaging.mjs'
 import {setupAI} from './suggestions.js'
 import {tr} from './language.js'
 
-export async function openViewer(task,{dlg,esc,modal,mods,states,patientCode,studyName,refreshWorkspace,render}){
+export async function openViewer(task,{startVolume,dlg,esc,modal,mods,states,patientCode,studyName,refreshWorkspace,render}){
   modal(task.name,'<p>Loading image…</p>')
   const wait=dlg.querySelector('form')
   let t
@@ -27,7 +27,7 @@ export async function openViewer(task,{dlg,esc,modal,mods,states,patientCode,stu
   const tools={rect:'Box',ellipse:'Ellipse',polygon:'Polygon',freehand:'Contour',brush:'Brush',erase:'Eraser',point:'Point',line:'Ruler',angle:'Angle',pan:'Pan',window:'Window / level'}
   const button=(id,label)=>`<button type="button" data-tool="${id}">${label}</button>`
   const $=s=>dlg.querySelector(s)
-  modal(patientCode(t)+' · '+studyName(t),`
+  modal(patientCode(t)+' · '+studyName(t)+(t.examDate?' · '+t.examDate:''),`
   <div class="readtitle" translate="no">${mods[t.mod]} · ${esc(t.name)} · TSK-${t.id}</div>
   <div class="palette">${Object.entries(tools).map(([k,v])=>button(k,v)).join('')}${n>1&&t.mod!==2?button('mpr','MPR · 3D segmentation')+button('volume','3D reconstruction'):''}</div>
   <div class="desk"><div class="film"><div class="windowBar"><select id="preset" aria-label="Window preset"><option value="">Auto</option><option value="manual" disabled>Manual</option><option value="400,40">Soft tissue</option><option value="1500,-600">Lung</option><option value="2000,400">Bone</option><option value="80,40">Brain</option></select><span id="wc"></span>${button('invert','Invert')+button('out','−')+button('in','+')+button('fit','Reset view')}</div>
@@ -300,5 +300,6 @@ export async function openViewer(task,{dlg,esc,modal,mods,states,patientCode,stu
   window.addEventListener('resize',draw,opts)
   window.addEventListener('beforeunload',e=>{if(dirty){e.preventDefault();e.returnValue=''}},opts)
   dlg.addEventListener('close',()=>{seq++;clearInterval(timer);stopAI?.();cache.clear();abort.abort()},{once:true})
-  choose('rect');go(0)
+  choose('rect');await go(0)
+  if(startVolume&&frame&&dlg.open)action('volume')
 }

@@ -50,7 +50,24 @@ Projects|项目
 Team|团队
 Patient list|患者列表
 Select a patient to review studies and label image series.|选择患者，查看检查并标注影像序列。
-Patient, study or series|患者、检查或序列
+Patient, exam, diagnosis or series|患者、检查、诊断或序列
+New exam|新建检查
+Changing the patient or project moves this series to a new exam without the previous diagnosis or date. The old exam is removed if empty.|更改患者或项目会将此序列移至新检查，原诊断和日期不会转移。若原检查不再含有序列，则该检查将被移除。
+Edit exam|编辑检查
+Exam reference|检查标识
+Exam date|检查日期
+Diagnosis (optional)|诊断（可选）
+Diagnosis|诊断
+No diagnosis recorded|暂无诊断
+3D volume|三维重建
+Enter an exam reference.|请输入检查标识。
+Diagnosis must be at most 500 characters.|诊断不能超过 500 个字符。
+Invalid exam date.|检查日期无效。
+Select an available exam for this patient.|请选择此患者的有效检查。
+Different DICOM study. Create a new exam for this series.|DICOM 检查不一致，请为此序列新建检查。
+This DICOM study already has an exam. Use Add series on that exam.|此 DICOM 检查已存在，请在相应检查下添加序列。
+Only the creator or an admin can edit this exam.|仅创建者或管理员可编辑此检查。
+Exam changed elsewhere. Reload before editing.|检查已更新，请重新加载后再编辑。
 No matching patients. Import a series or check your assignments.|未找到匹配的患者。请导入序列或查看任务分配。
 All patients|全部患者
 Import series|导入序列

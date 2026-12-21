@@ -93,7 +93,9 @@ function userForm(user){
 let patientKey='',patientQuery=''
 const patientCode=t=>t.patient||(t.sample!=null?'DEMO-'+String(t.sample+1).padStart(3,'0'):'Unlinked · TSK-'+t.id)
 const caseKey=t=>JSON.stringify([t.project,patientCode(t)])
-const studyName=t=>t.study||(t.sample!=null?tr('Synthetic study '+(1+Math.floor((1048-t.id)/9))):tr('Original image'))
+const studyName=t=>(t.sample!=null&&t.study?tr(t.study):t.study)||(t.sample!=null?tr('Synthetic study '+(1+Math.floor((1048-t.id)/9))):tr('Original image'))
+const examKey=t=>t.examId??(t.studyUID||studyName(t))
+const examCount=n=>locale==='zh-CN'?n+' 次检查':n+(n===1?' exam':' exams')
 function patients(){
   const groups=new Map()
   for(const t of data.tasks){
@@ -109,23 +111,30 @@ function patients(){
     const first=active[0]
     const studies=new Map()
     for(const t of active){
-      const uid=t.studyUID||t.study||studyName(t)
+      const uid=examKey(t)
       if(!studies.has(uid))studies.set(uid,[])
       studies.get(uid).push(t)
     }
     $('main').innerHTML=btn('patients',icon('chevron-left')+'All patients','back')+
-      `<div class="heading"><div><h1 translate="no">${esc(patientCode(first))}</h1><p>${esc(data.projects[first.project])} · ${studies.size} ${locale==='zh-CN'?'次检查':'studies'} · ${active.length} ${locale==='zh-CN'?'个序列':'series'}</p></div>${btn('addseries:'+first.id,icon('plus')+'Add series','primary')}</div>`
-    for(const study of studies.values()){
-      $('main').innerHTML+=`<section class="study"><div class="studytitle"><b translate="no">${esc(studyName(study[0]))}</b><small>${study.length} series</small></div>${study.map(t=>`<div class="seriesrow">${thumbImage(t)}<div class="identity"><b translate="no">${esc(t.name)}</b><small>TSK-${t.id} · ${t.count||1} ${locale==='zh-CN'?'张切片':'slices'} · ${esc(data.team[t.person])}</small></div>${badge(t)}<small>${progress(t)}</small><span class="status s${t.state}">${states[t.state]}</span>${btn('open:'+t.id,'Label '+icon('arrow-up-right'),'border')}${btn('edit:'+t.id,icon('ellipsis'))}</div>`).join('')}</section>`
+      `<div class="heading"><div><h1 translate="no">${esc(patientCode(first))}</h1><p>${esc(data.projects[first.project])} · ${examCount(studies.size)} · ${active.length} ${locale==='zh-CN'?'个序列':'series'}</p></div>${first.patient?btn('newexam:'+first.id,icon('plus')+'New exam','primary'):btn('edit:'+first.id,'Edit series','primary')}</div>`
+    const byDate=(a,b)=>(b[0].examDate||'').localeCompare(a[0].examDate||'')||b[0].id-a[0].id
+    for(const study of [...studies.values()].sort(byDate)){
+      const ref=study[0]
+      $('main').innerHTML+=`<section class="study"><div class="studytitle">
+        <div class="exam-summary"><b translate="no">${esc(studyName(ref))}</b>
+        <small>${ref.examDate?fmt(ref.examDate)+' · ':''}<span>${study.length} series</span></small>
+        <div>${ref.diagnosis?'<span>Diagnosis</span> · <span translate="no">'+esc(ref.diagnosis)+'</span>':'No diagnosis recorded'}</div></div>
+        ${ref.canEditExam?btn('editexam:'+ref.id,'Edit exam','border'):''}
+        ${ref.examId?btn('addseries:'+ref.id,icon('plus')+'Add series','border'):''}</div>${study.map(t=>`<div class="seriesrow">${thumbImage(t)}<div class="identity"><b translate="no">${esc(t.name)}</b><small>TSK-${t.id} · ${t.count||1} ${locale==='zh-CN'?'张切片':'slices'} · ${esc(data.team[t.person])}</small></div>${badge(t)}<small>${progress(t)}</small><span class="status s${t.state}">${states[t.state]}</span>${t.count>1&&t.mod!==2?btn('volume:'+t.id,'3D volume','border'):''}${btn('open:'+t.id,'Label '+icon('arrow-up-right'),'border')}${btn('edit:'+t.id,icon('ellipsis'))}</div>`).join('')}</section>`
     }
   }else{
     patientKey=''
-    $('main').innerHTML+=`<section class="cases"><div class="casebar"><strong>Patient list</strong><label class="search">${icon('search')}<input placeholder="Patient, study or series" type="search" value="${esc(patientQuery)}"></label></div><div id="caseRows"></div></section>`
+    $('main').innerHTML+=`<section class="cases"><div class="casebar"><strong>Patient list</strong><label class="search">${icon('search')}<input placeholder="Patient, exam, diagnosis or series" type="search" value="${esc(patientQuery)}"></label></div><div id="caseRows"></div></section>`
     const update=()=>{
-      const results=[...groups.values()].filter(series=>series.some(t=>[patientCode(t),studyName(t),t.name,mods[t.mod],data.projects[t.project],data.team[t.person]].join(' ').toLowerCase().includes(patientQuery.toLowerCase().trim())))
+      const results=[...groups.values()].filter(series=>series.some(t=>[patientCode(t),studyName(t),t.diagnosis,t.examDate,t.name,mods[t.mod],data.projects[t.project],data.team[t.person]].join(' ').toLowerCase().includes(patientQuery.toLowerCase().trim())))
       $('#caseRows').innerHTML=results.map(series=>{
         const first=series[0],count=series.reduce((n,t)=>n+(t.count||1),0),done=series.reduce((n,t)=>n+(t.reviewed?.length||0),0)
-        return btn('patient:'+first.id,`${thumbImage(first)}<span class="identity"><b translate="no">${esc(patientCode(first))}</b><small translate="no">${esc(data.projects[first.project])}</small></span><span class="casebadges">${[...new Set(series.map(badge))].join('')}</span><span class="identity">${series.length} series · ${count} slices<small>${series.filter(t=>t.state===3).length} series complete</small></span><span class="identity"><progress max="${count}" value="${done}"></progress><small>${done} / ${count} slices reviewed</small></span>${icon('chevron-right')}`,'caseitem')
+        return btn('patient:'+first.id,`${thumbImage(first)}<span class="identity"><b translate="no">${esc(patientCode(first))}</b><small translate="no">${esc(data.projects[first.project])}</small></span><span class="casebadges">${[...new Set(series.map(badge))].join('')}</span><span class="identity">${examCount(new Set(series.map(examKey)).size)} · <span>${series.length} series · ${count} slices</span><small>${series.filter(t=>t.state===3).length} series complete</small></span><span class="identity"><progress max="${count}" value="${done}"></progress><small>${done} / ${count} slices reviewed</small></span>${icon('chevron-right')}`,'caseitem')
       }).join('')||'<p class="empty">No matching patients. Import a series or check your assignments.</p>'
       refresh()
     }
@@ -133,16 +142,26 @@ function patients(){
     update()
   }
 }
-function seriesForm(t,existing){
+function examFields(t={}){
+  return `<div class="grid"><label>Exam reference<input name="study" maxlength="100" placeholder="e.g. Baseline" value="${esc(t.study||'')}" required></label>
+    <label>Exam date<input name="examDate" type="date" value="${esc(t.examDate||'')}"></label></div>
+    <label>Diagnosis (optional)<input name="diagnosis" maxlength="500" value="${esc(t.diagnosis||'')}"></label>`
+}
+function seriesForm(t,existing,newExam=false){
   const d=t||{mod:filter.mod??0,state:0,priority:1,person:admin&&filter.person!=null&&!disabledPerson(filter.person)?filter.person:person,project:existing?.project??filter.project??0,due:date(7)}
   const patient=t?.patient||existing?.patient||''
-  const study=t?.study||existing?.study||''
-  const body=`<div class="grid"><label>Coded patient ID<input name="patient" maxlength="64" placeholder="e.g. P-001" value="${esc(patient)}" required></label><label>Study reference<input name="study" maxlength="100" placeholder="e.g. Baseline" value="${esc(study)}" required></label></div>`+input(d.name).replace('>Name','>Series / task name')+
+  const exam=t?.examId?t:newExam?null:existing
+  const reference=exam?`<label>Exam reference<input name="study" readonly value="${esc(exam.study)}"></label>`:t?'<label>Exam reference<input name="study" maxlength="100" required></label>':''
+  const body=`<div class="grid"><label>Coded patient ID<input name="patient" maxlength="64" placeholder="e.g. P-001" value="${esc(patient)}" ${existing?'readonly':''} required></label>${reference}</div>`+
+    (t&&exam?'<p>Changing the patient or project moves this series to a new exam without the previous diagnosis or date. The old exam is removed if empty.</p>':'')+
+    (!exam&&!t?examFields():'')+input(d.name).replace('>Name','>Series / task name')+
     '<div class="grid">'+fields(d)+`<label>Due date<input type="date" name="due" required value="${d.due}"></label></div>`+
     (t?'':`<label>Series files · select one or more slices<input required type="file" name="image" multiple></label>
     <p>Choose one series of single-frame or multi-frame monochrome DICOM (native, JPEG, JPEG-LS, JPEG 2000 or RLE), or numbered PNG/JPEG images. Use de-identified files only. Original metadata is stored. Limit 512 MiB per multi-frame file or 80 MiB per single image.</p><p id="progress" role="status"></p>`)
-  modal(t?'Edit series':'Import series',body,t?'Save changes':'Upload series',async f=>{
+  modal(t?'Edit series':newExam?'New exam':existing?'Add series':'Import series',body,t?'Save changes':'Upload series',async f=>{
     const props={...numbers(f),name:f.name.trim(),due:f.due,patient:f.patient.trim(),study:f.study.trim()}
+    if(existing)props.project=existing.project
+    if(!t)Object.assign(props,exam?{parentTask:exam.id,examId:exam.examId}:{newExam:true,examDate:f.examDate,diagnosis:f.diagnosis})
     if(!props.patient||!props.study||!props.name)throw Error('Enter a patient ID, study and series name.')
     props.owner=users[props.person].id
     if(t)await api('tasks/edit',{...props,mod:t.count?t.mod:props.mod,id:t.id,revision:t.revision})
@@ -156,6 +175,7 @@ function seriesForm(t,existing){
       finally{
         dlg.removeEventListener('cancel',block)
         for(const el of form.elements)el.disabled=false
+        if(existing)form.elements.project.disabled=true
         $('#progress').textContent=''
       }
     }
@@ -164,6 +184,7 @@ function seriesForm(t,existing){
     else reset()
   },t&&(admin||t.creator===me.id)?btn('delete:'+t.id,'Delete','danger'):'')
   dlg.className='series-form'
+  if(existing)dlg.querySelector('[name=project]').disabled=true
   if(t?.count)dlg.querySelector('[name=mod]').disabled=true
 }
 function render(){
@@ -223,6 +244,11 @@ case 'import':return admin&&modal('Import browser workspace','<p>Copy this brows
 case 'nav':reset();section=i;patientKey=patientQuery='';break
 case 'patients':patientKey='';break
 case 'patient':patientKey=caseKey(t);break
+case 'newexam':return seriesForm(null,t,true)
+case 'editexam':return modal('Edit exam',examFields(t),'Save changes',async f=>{
+  await api('tasks/exam',{...f,id:t.id,revision:t.revision,examId:t.examId,examRevision:t.examRevision})
+  await refreshWorkspace()
+})
 case 'addseries':return seriesForm(null,t)
 case 'group':filter[section===1?'project':'person']=i;section=0;break
 case 'reset':reset();break
@@ -245,7 +271,7 @@ case 'notifications':return modal('Tasks in review',data.tasks.filter(t=>t.state
 case 'project':return modal('New project',input(),'Add',async f=>{await api('projects',{name:f.name.trim()});await refreshWorkspace()})
 case 'delete':return modal('Delete task?',esc(t.name)+tr(' and its labels will be removed.'),'Delete',async()=>{await api('tasks/delete',{id:i,revision:t.revision});await refreshWorkspace()})
 case 'new':case 'edit':return seriesForm(t)
-case 'open':return openViewer(t,{dlg,esc,modal,mods,states,patientCode,studyName,icon,refresh,refreshWorkspace,render})
+case 'volume':case 'open':return openViewer(t,{startVolume:a==='volume',dlg,esc,modal,mods,states,patientCode,studyName,icon,refresh,refreshWorkspace,render})
 default:return
 }render()
 }
