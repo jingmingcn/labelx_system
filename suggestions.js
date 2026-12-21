@@ -14,7 +14,7 @@ export function setupAI(dialog, img, task, marks, draw) {
   const target=find('#target')
   target.value=task.name
   let pending=[], controller
-  dialog.onclose=()=>{controller?.abort();dialog.onclose=null}
+  let generation=0
   function review(){
     const list=find('#suggestions')
     list.replaceChildren()
@@ -45,6 +45,7 @@ export function setupAI(dialog, img, task, marks, draw) {
       message.textContent='Enter a labeling target.';return
     }
     if(!find('#consent').checked){message.textContent='Confirm permission before sending.';return}
+    const token=++generation
     controller=new AbortController()
     run.textContent='Cancel request'
     message.textContent='Waiting for provider…'
@@ -58,7 +59,7 @@ export function setupAI(dialog, img, task, marks, draw) {
         headers:{'Content-Type':'application/json'},
         body:JSON.stringify({revision,prompt:target.value.trim(),image:canvas.toDataURL('image/jpeg',.9).split(',')[1]})})
       const data=await response.json()
-      if(!panel.isConnected||!dialog.open)return
+      if(token!==generation||!panel.isConnected||!dialog.open)return
       if(!response.ok){message.textContent=data.error;return}
       pending=data.boxes.map(({label,box})=>{
         const [y,x,bottom,right]=box.map((n,i)=>Math.round(n*(i%2?img.width:img.height)/1000))
@@ -66,7 +67,12 @@ export function setupAI(dialog, img, task, marks, draw) {
       }).filter(m=>m.w&&m.h)
       review()
       if(!pending.length)message.textContent='No regions suggested. Try a more specific target.'
-    }catch(err){message.textContent=err.name==='AbortError'?'Request canceled.':'Request failed. Check that the local server is running.'}
-    finally{controller=null;run.textContent='Generate suggestions';find('#consent').checked=false}
+    }catch(err){if(token!==generation)return;message.textContent=err.name==='AbortError'?'Request canceled.':'Request failed. Check that the local server is running.'}
+    finally{if(token!==generation)return;controller=null;run.textContent='Generate suggestions';find('#consent').checked=false}
+  }
+  return ()=>{
+    generation++;controller?.abort();controller=null;pending=[]
+    find('#suggestions').replaceChildren();find('#consent').checked=false
+    message.textContent='';run.textContent='Generate suggestions';run.disabled=!config?.configured
   }
 }

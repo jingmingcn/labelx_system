@@ -83,3 +83,27 @@ test('import preserves labels, handles retries and rolls back invalid tasks',asy
   assert.deepEqual((await post(first,'tasks/read',{id})).data.marks,legacy.marks)
   assert.equal((await post(admin,'tasks/import',{...legacy,source:'old:1048',id:1048,sample:0},Buffer.alloc(0))).data.id,1048)
 })
+test('staged series are private, complete and editable across sessions',async()=>{
+  const batch=crypto.randomUUID()
+  const task={...fields,batch,patient:'P-01',study:'Baseline',owner,count:2}
+  const frame={batch,width:512,height:512,mime:fields.mime,spacing:[1,.5]}
+  assert.equal((await post(admin,'tasks/slice',{...frame,idx:0},image)).status,200)
+  assert.equal((await post(admin,'tasks/commit',task)).status,400)
+  assert.equal((await post(admin,'tasks/slice',{...frame,idx:1},image)).status,200)
+  assert.equal((await post(first,'tasks/commit',task)).status,400)
+  const {id}= (await post(admin,'tasks/commit',task)).data
+  assert.ok(id)
+  assert.deepEqual((await post(second,'tasks/image',{id,slice:1})).data,image)
+  assert.equal((await post(second,'tasks/image',{id,slice:2})).status,400)
+  const mark={slice:1,kind:'angle',label:'角度',points:[[1,0],[0,0],[0,1]]}
+  const save={id,revision:1,state:1,marks:[mark],reviewed:[0,1]}
+  assert.equal((await post(first,'tasks/annotate',{...save,marks:[{...mark,slice:2}]})).status,400)
+  assert.equal((await post(first,'tasks/annotate',save)).status,200)
+  const record=(await post(second,'tasks/read',{id})).data
+  assert.deepEqual(record.marks,[mark])
+  assert.deepEqual(record.reviewed,[0,1])
+  assert.equal(record.labeled,1)
+  assert.equal(record.patient,'P-01')
+  assert.deepEqual(record.frames[1].spacing,[1,.5])
+  assert.equal((await post(admin,'tasks/delete',record)).status,200)
+})

@@ -6,14 +6,14 @@ async function request(route,type,body){
   if(!res.ok)throw Error((await res.json()).error||'Unable to access task.')
   return res
 }
-export async function scan(id){
-  return (await request('image','application/json',JSON.stringify({id}))).blob()
+export async function scan(id,slice=0){
+  return (await request('image','application/json',JSON.stringify({id,slice}))).blob()
 }
-export async function upload(props,file,importing=false){
+export async function upload(props,file,importing=false,route=null){
   if(file?.size>80*1024*1024)throw Error('Choose a file up to 80 MiB.')
   const mime=['image/jpeg','image/png'].includes(file?.type)?file.type:'application/dicom'
   const content=new Blob([JSON.stringify({...props,mime})+'\n',file||''])
-  return (await request(importing?'import':'create','application/octet-stream',content)).json()
+  return (await request(route||(importing?'import':'create'),'application/octet-stream',content)).json()
 }
 
 // Read-only access to the older local workspace. New writes go to the server.

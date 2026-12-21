@@ -18,6 +18,13 @@ function openDatabase(dir,first){
       CREATE TABLE IF NOT EXISTS tasks(
         id INTEGER PRIMARY KEY AUTOINCREMENT, owner TEXT NOT NULL, revision INTEGER NOT NULL DEFAULT 1,
         metadata TEXT NOT NULL, marks TEXT NOT NULL, mime TEXT, image BLOB, creator TEXT NOT NULL);
+      CREATE TABLE IF NOT EXISTS slices(
+        uploader TEXT NOT NULL, batch TEXT NOT NULL, idx INTEGER NOT NULL,
+        task INTEGER REFERENCES tasks(id) ON DELETE CASCADE,
+        mime TEXT NOT NULL, info TEXT NOT NULL, bytes BLOB NOT NULL,
+        created INTEGER DEFAULT (unixepoch()), PRIMARY KEY(uploader,batch,idx));
+      CREATE INDEX IF NOT EXISTS series_frames ON slices(task,idx);
+      CREATE INDEX IF NOT EXISTS staging_time ON slices(created) WHERE task IS NULL;
       CREATE INDEX IF NOT EXISTS assigned ON tasks(owner);
       CREATE TABLE IF NOT EXISTS imported(source TEXT PRIMARY KEY);
     `)
@@ -36,12 +43,43 @@ function validate(ok,message='Invalid task data.'){
 }
 function text(s,max){return typeof s==='string'&&s.trim().length>0&&s.length<=max}
 function integer(n,max){return Number.isInteger(n)&&n>=0&&n<=max}
-function annotations(marks){
-  validate(Array.isArray(marks)&&marks.length<=5000,'Invalid annotation list.')
-  return JSON.stringify(marks.map(({x,y,w,h,label,source}={})=>{
-    validate([x,y,w,h].every(v=>integer(v,1000000))&&w&&h&&text(label,48),'Invalid rectangle.')
-    return {x,y,w,h,label,...(text(source,160)?{source}:{})}
+function annotations(marks,count=1){
+  validate(Array.isArray(marks)&&marks.length<=20000,'Invalid annotation list.')
+  return JSON.stringify(marks.map(m=>{
+    validate(m&&text(m.label,48),'Each label needs a name.')
+    const {x,y,w,h,label,source,kind,slice,points}=m
+    const mark={label,...(text(source,160)?{source}:{})}
+    validate(integer(slice??0,count-1),'Slice outside series.')
+    if(slice!=null)mark.slice=slice
+    if(kind!=null)mark.kind=kind
+    if(!kind||kind==='rect'||kind==='ellipse'){
+      validate([x,y,w,h].every(v=>integer(v,1000000))&&w&&h,'Invalid ROI.')
+      return {...mark,x,y,w,h}
+    }
+    validate(['line','angle','polygon','freehand','point','brush','erase'].includes(kind),'Unknown tool.')
+    const exact={line:2,angle:3,point:1}[kind]
+    validate(Array.isArray(points)&&points.length<=50000&&
+      (exact?points.length===exact:points.length>=(['brush','erase'].includes(kind)?1:3))&&
+      points.every(p=>Array.isArray(p)&&p.length===2&&p.every(v=>integer(v,1000000))),'Invalid annotation geometry.')
+    if(['brush','erase'].includes(kind)){
+      validate(integer(m.size,250)&&m.size)
+      mark.size=m.size
+    }
+    return {...mark,points}
   }))
+}
+function caseInfo(b){
+  validate(text(b.patient,64)&&text(b.study,100),'Enter a coded patient ID and study.')
+  return {patient:b.patient.trim(),study:b.study.trim()}
+}
+function frame(b,bytes){
+  validate(bytes?.length>0&&bytes.length<=80*1024*1024,'Choose a slice up to 80 MiB.')
+  validate(['image/png','image/jpeg','application/dicom'].includes(b.mime))
+  const {width,height,uid,position,instance,spacing}=b
+  validate(integer(width,65535)&&integer(height,65535)&&width*height>0&&width*height<=32000000)
+  if(spacing!=null)validate(Array.isArray(spacing)&&spacing.length===2&&spacing.every(n=>Number.isFinite(n)&&n>0))
+  return JSON.stringify({width,height,spacing,uid:text(uid,80)?uid:null,
+    position:Number.isFinite(position)?position:null,instance:Number.isFinite(instance)?instance:null})
 }
 function metadata(body,db){
   const {name,project,mod,state,priority,due}=body
@@ -66,6 +104,36 @@ function store(db,users,user,route,b,bytes){
     return {tasks,projects}
   }
   if(route==='/projects')return {id:project(db,b.name)}
+  if(['/tasks/slice','/tasks/commit','/tasks/cancel'].includes(route)){
+    const {batch,idx,owner,count}=b
+    validate(typeof batch==='string'&&/^[a-z0-9-]{32,64}$/i.test(batch))
+    if(route==='/tasks/cancel'){
+      db.prepare('DELETE FROM slices WHERE uploader=? AND batch=? AND task IS NULL').run(user.id,batch)
+      return {ok:true}
+    }
+    if(route==='/tasks/slice'){
+      validate(integer(idx,9999))
+      if(idx===0)db.exec('DELETE FROM slices WHERE task IS NULL AND created < unixepoch()-86400')
+      const info=frame(b,bytes)
+      const inserted=db.prepare('INSERT OR IGNORE INTO slices(uploader,batch,idx,mime,info,bytes) VALUES(?,?,?,?,?,?)')
+        .run(user.id,batch,idx,b.mime,info,bytes)
+      validate(inserted.changes,'Duplicate slice in this upload.')
+      return {ok:true}
+    }
+    validate(integer(count,10000)&&count>0)
+    validate(users.some(u=>u.id===owner&&!u.disabled)&&(admin||owner===user.id),'Choose an active assignee.')
+    const frames=db.prepare('SELECT idx,info FROM slices WHERE uploader=? AND batch=? AND task IS NULL ORDER BY idx').all(user.id,batch)
+    validate(frames.length===count&&frames.every((f,i)=>f.idx===i),'Incomplete series.')
+    const {width,height}=JSON.parse(frames[0].info)
+    validate(frames.every(f=>{const m=JSON.parse(f.info);return width===m.width&&height===m.height}),'Inconsistent image dimensions.')
+    validate(typeof b.preview==='string'&&b.preview.length<100000&&/^data:image\/jpeg;base64,[a-zA-Z0-9+/]+=*$/.test(b.preview))
+    const meta={...metadata(b,db),...caseInfo(b),count,width,height,preview:b.preview,
+      studyUID:text(b.studyUID,80)?b.studyUID:null,seriesUID:text(b.seriesUID,80)?b.seriesUID:null,
+      ordering:text(b.ordering,48)?b.ordering:'File order'}
+    const {lastInsertRowid:id}=db.prepare("INSERT INTO tasks(owner,metadata,marks,creator) VALUES(?,?,'[]',?)").run(owner,JSON.stringify(meta),user.id)
+    db.prepare('UPDATE slices SET task=? WHERE uploader=? AND batch=? AND task IS NULL').run(id,user.id,batch)
+    return {id}
+  }
   const importing=route==='/tasks/import'
   if(importing||route==='/tasks/create'){
     if(importing){
@@ -103,10 +171,12 @@ function store(db,users,user,route,b,bytes){
   const meta=JSON.parse(row.metadata)
   if(route==='/tasks/read'){
     const {marks}=db.prepare('SELECT marks FROM tasks WHERE id=?').get(b.id)
-    return {...meta,id:b.id,owner:row.owner,revision:row.revision,marks:JSON.parse(marks)}
+    const frames=meta.count?db.prepare('SELECT info FROM slices WHERE task=? ORDER BY idx').all(b.id).map(f=>JSON.parse(f.info)):null
+    return {...meta,id:b.id,owner:row.owner,revision:row.revision,marks:JSON.parse(marks),frames}
   }
   if(route==='/tasks/image'){
-    const file=db.prepare('SELECT image,mime FROM tasks WHERE id=?').get(b.id)
+    validate(integer(b.slice??0,(meta.count||1)-1),'Slice outside series.')
+    const file=meta.count?db.prepare('SELECT bytes AS image,mime FROM slices WHERE task=? AND idx=?').get(b.id,b.slice??0):db.prepare('SELECT image,mime FROM tasks WHERE id=?').get(b.id)
     if(!file.image)return {error:'No uploaded image.',status:404}
     return file
   }
@@ -116,12 +186,20 @@ function store(db,users,user,route,b,bytes){
     db.prepare('DELETE FROM tasks WHERE id=?').run(b.id)
   }else if(route==='/tasks/edit'){
     validate(b.owner===row.owner||(admin&&users.some(u=>u.id===b.owner&&!u.disabled)),'Only admins can reassign tasks to active users.')
+    if(b.patient||b.study)Object.assign(meta,caseInfo(b))
+    if(meta.count)validate(b.mod===meta.mod,'Series modality cannot change.')
     Object.assign(meta,metadata(b,db))
     db.prepare('UPDATE tasks SET owner=?,metadata=?,revision=revision+1 WHERE id=?').run(b.owner,JSON.stringify(meta),b.id)
   }else if(route==='/tasks/annotate'){
     validate(integer(b.state,3))
+    const saved=annotations(b.marks,meta.count||1)
+    if(b.reviewed!=null){
+      validate(Array.isArray(b.reviewed)&&b.reviewed.every(i=>integer(i,(meta.count||1)-1)))
+      meta.reviewed=[...new Set(b.reviewed)]
+    }
+    meta.labeled=new Set(b.marks.map(m=>m.slice??0)).size
     meta.state=b.state
-    db.prepare('UPDATE tasks SET metadata=?,marks=?,revision=revision+1 WHERE id=?').run(JSON.stringify(meta),annotations(b.marks),b.id)
+    db.prepare('UPDATE tasks SET metadata=?,marks=?,revision=revision+1 WHERE id=?').run(JSON.stringify(meta),saved,b.id)
   }else return {status:404,error:'Unknown route.'}
   return {ok:true}
 }

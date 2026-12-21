@@ -1,3 +1,4 @@
+import {languageSwitch} from './language.js'
 import {api} from './provider.js'
 export const displayName='<label>Display name<input name="name" autocomplete="name" maxlength="60" required placeholder="Full name"></label>'
 export const username='<label>Username<input name="username" autocomplete="username" minlength="3" maxlength="48" required autocapitalize="none" placeholder="Username"></label>'
@@ -8,7 +9,7 @@ export function login(setup,ready,logo,waiting){
   document.body.classList.add('signed-out')
   document.querySelector('header').innerHTML=''
   document.querySelector('main').innerHTML=`<section class="login">
-    <div class="cover"><strong><span>${logo}</span>Voxel</strong><div>Medical image labeling</div></div>
+    <div class="cover"><strong><span>${logo}</span>Voxel</strong>${languageSwitch}<div>Medical image labeling</div></div>
     <form><h1>${setup?'Create admin account':'Sign in'}</h1>
     <p>${setup?'Set up your local workspace. This account will manage users and AI providers.':'Sign in to your imaging workspace.'}</p>
     ${setup?displayName:''}${username}

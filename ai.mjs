@@ -19,7 +19,7 @@ export async function labelImage(req,res,request=fetch,dir=configDir,origin=null
   }
   const fail=(code,error)=>send(code,{error})
   const host=req.headers.host
-  const upload=['/tasks/create','/tasks/import'].includes(req.url)
+  const upload=['/tasks/create','/tasks/import','/tasks/slice'].includes(req.url)
   const type=upload?'application/octet-stream':'application/json'
   const local=/^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/.test(host)
   if((origin?new URL(origin).host!==host:!local)||req.headers.origin!==(origin||'http://'+host)||
