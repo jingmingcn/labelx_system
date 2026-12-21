@@ -1,0 +1,3 @@
+function date(offset){let d=new Date();d.setDate(d.getDate()+offset);return [d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-')}
+const names=['Lung nodule detection','Brain tumor segmentation','Chest abnormality screening','Liver lesion annotation','Knee cartilage segmentation','Hand fracture detection','Intracranial bleed detection','Brain tissue segmentation','Spinal alignment review']
+export function samples(){return Array.from({length:24},(_,i)=>{let a=i%9;return {id:1048-i,name:names[a]+(i>=9?' · Set '+(1+Math.floor(i/9)):''),mod:a%3,project:[0,1,0,2,3,3,1,1,3][a],person:[1,0,2,3,4,0,2][i%7],state:[1,2,0,1,3,0,2,3][i%8],priority:[0,0,1,1,2,0,2][i%7],due:date(1+Math.floor(i/2)),sample:a,marks:[]}})}
