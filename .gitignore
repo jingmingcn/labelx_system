@@ -18,3 +18,5 @@ provider.json
 *.dicom
 
 !.env.example
+
+__pycache__/

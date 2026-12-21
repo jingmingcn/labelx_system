@@ -2,7 +2,7 @@
 
 Voxel manages CT, MRI and X-ray labeling tasks, with team assignments, rectangle annotations and optional AI suggestions. The included scans are synthetic.
 
-For Linux, [deploy with Docker Compose](DEPLOY.md) using the prebuilt image `ghcr.io/jingmingcn/labelx_system:latest`. [GitHub Actions](https://github.com/jingmingcn/labelx_system/actions/workflows/publish.yml) publishes AMD64 and ARM64 images on pushes to main. The guide covers registry sign-in, HTTPS, initial admin setup, persistent volumes, migration and backups.
+For Linux, [deploy with Docker Compose](DEPLOY.md) using the prebuilt image `ghcr.io/jingmingcn/labelx_system:latest`. [GitHub Actions](https://github.com/jingmingcn/labelx_system/actions/workflows/publish.yml) publishes AMD64 and ARM64 images on pushes to main. The guide covers registry sign-in, HTTPS, initial admin setup, persistent volumes, migration and backups. [Enable automatic deployment over SSH](SSH-DEPLOY.md) to update an existing server after publication.
 
 For macOS LAN mode, follow the [local HTTPS setup guide](lan-client/SETUP.md). The generic deployment options below are alternatives.
 
