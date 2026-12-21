@@ -75,7 +75,7 @@ export function dicomSource(bytes){
   const totalBytes=length*count*bits/8
   if(!codec&&(pixel.length<totalBytes||pixel.dataOffset+totalBytes>ds.byteArray.length))fail('Incomplete DICOM pixel data.')
   const shared=item(ds,'x52009229')
-  const common={width,height,dicom:true,modality:str('x00080060'),patientID:str('x00100020'),
+  const common={width,height,dicom:true,sopClass:str('x00080016'),frameCount:count,modality:str('x00080060'),patientID:str('x00100020'),
     studyUID:str('x0020000d'),seriesUID:str('x0020000e'),uid:str('x00080018'),frameOfReference:str('x00200052'),
     instance:str('x00200013')?Number(str('x00200013')):null}
   const frames=Array.from({length:count},(_,i)=>{
@@ -88,7 +88,7 @@ export function dicomSource(bytes){
     if(!Number.isFinite(slope??1)||!Number.isFinite(intercept??0))fail('Invalid DICOM rescale parameters.')
     const temporal=item(per,'x00209111')?.uint32('x00209128')??(str('x00200100')||((str('x00181063')||str('x00181065'))?i+1:null))
     return {...common,frameNumber:i+1,temporal,orientation:vector('x00209116','x00200037'),
-      xyz:vector('x00209113','x00200032'),step:num('x00289110','x00180088'),
+      xyz:vector('x00209113','x00200032'),thickness:num('x00289110','x00180050'),step:num('x00289110','x00180088'),
       spacing:finite(spacing,2)&&spacing.every(v=>v>0)?spacing:null,
       slope:slope??1,intercept:intercept??0,center:num('x00289132','x00281050'),ww:num('x00289132','x00281051'),
       hu:common.modality==='CT'&&slope!=null&&intercept!=null&&['','HU'].includes(value('x00289145','x00281054'))}

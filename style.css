@@ -129,3 +129,12 @@ dialog.mpr{width:min(1560px,98vw);padding:12px}
 .pane canvas{width:min(100cqw,calc(100cqh * var(--ratio,1)));height:auto}
 .reading button[data-tool=mpr]{background:#173e5c;color:#9edcff;border-color:#396f96;margin-left:auto}
 .reading button[data-tool=volume]{margin-left:0}
+.mprSide #exchange{width:100%;background:#173e5c;border-color:#396f96;color:#9edcff}
+dialog.reading.maskIO{width:min(560px,96vw);padding:20px}
+.maskIO fieldset{margin:14px 0;padding:10px 14px;border-radius:10px;border:1px solid #344968;min-width:0}
+.maskIO legend{font-weight:600;color:#d5e4fb}
+.maskIO input[type=file]{display:block;margin:10px 0;padding:10px;width:100%;height:auto}
+.maskIO ol{line-height:1.7;overflow-wrap:anywhere}
+.maskIO #geometry,.maskIO #counts{color:#87e8d6}
+.maskIO [role=alert]{color:#ffb6a7}
+.maskIO a{color:#8adcca;display:inline-block;padding:5px 0;overflow-wrap:anywhere}

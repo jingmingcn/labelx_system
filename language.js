@@ -196,6 +196,29 @@ Mixed or incomplete slice geometry. Separate localizers and different acquisitio
 Invalid DICOM orientation.|DICOM 方向无效。
 Repeated slice positions. Import each temporal phase or echo separately.|切片位置重复。请分别导入各个时相或回波。
 Cannot order DICOM slices without position or distinct instance numbers.|无法排序。请确保有切片位置或唯一的实例编号。
+Import / export masks|导入 / 导出掩膜
+Back to MPR|返回多平面重建
+Import a 3D mask|导入三维掩膜
+Choose DICOM SEG, .nii or .nii.gz|选择 DICOM SEG、.nii 或 .nii.gz 文件
+Download|下载
+Verify the patient and series before replacing. This replaces all 3D labels and clears stroke history. Existing 2D marks stay unchanged. Save changes in MPR to commit.|替换前请核对患者和序列。将替换所有三维标签并清空笔画历史，保留现有二维标注。请在多平面重建中保存更改。
+Replace 3D labels|替换三维标签
+Export current 3D labels|导出当前三维标签
+Exports include unsaved edits. DICOM SEG includes source UIDs and segment names. Use de-identified data only.|导出包含未保存的修改。DICOM SEG 包含源影像 UID 和分割名称。请仅使用已脱敏的数据。
+Processing mask…|正在处理掩膜…
+Aligned to source grid|与原始影像网格对齐
+voxels|个体素
+Invalid mask file.|掩膜文件无效。
+This mask is too fragmented to save.|掩膜过于分散，无法保存。
+Mask file exceeds the size limit.|掩膜文件超出大小限制。
+Use a 3D NIfTI-1 label map with a valid sform or qform.|请使用带有有效 sform 或 qform 的三维 NIfTI-1 标签图。
+Mask geometry does not match this series.|掩膜空间信息与当前序列不匹配。
+Mask exchange requires original DICOM positions, orientation and pixel spacing.|导入和导出掩膜需要原始 DICOM 位置、方向和像素间距。
+A mask can contain up to eight non-overlapping labels.|掩膜最多支持八个互不重叠的标签。
+DICOM SEG requires matching study, series, frame of reference and source image identifiers.|DICOM SEG 需要匹配的检查、序列、参考坐标系和源影像标识。
+Use an uncompressed binary DICOM SEG.|请使用未压缩的二值 DICOM SEG。
+Use labels without backslashes or control characters.|标签中不能包含反斜杠或控制字符。
+Segment names must contain 1 to 48 characters.|分割名称长度须为 1 至 48 个字符。
 MPR · 3D segmentation|多平面重建 · 三维分割
 Axial|轴位
 Coronal|冠状位

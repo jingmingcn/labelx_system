@@ -58,6 +58,16 @@ Open a CT or MRI series with at least two slices and choose **Label → MPR · 3
 
 MPR needs a uniform spatial stack with at most 134,217,728 voxels and enough browser memory for a floating-point intensity volume and a one-byte label map. Reformatting uses trilinear intensity sampling and nearest-neighbor labels. The combined annotation request limit is 24 MiB. **Export JSON** includes dimensions and segmentation labels. For each zero-based source slice `z`, `runs` contains repeated triples of zero-based row-major start offset, length, and one-based label ID. Unlisted voxels are background. **Mask PNG** combines the current slice’s filled 2D regions and 3D labels into one binary image.
 
+### Importing and exporting 3D masks
+
+Open **Label → MPR · 3D segmentation → Import / export masks** (导入 / 导出掩膜) on the original CT or MR series. Conversion runs in the browser at the original voxel resolution. File exchange requires a uniform DICOM stack with pixel spacing, image orientation and per-slice positions. It is unavailable for approximate stack geometry.
+
+- **Import** a binary DICOM SEG file, a NIfTI-1 file (`.nii`) or a gzip-compressed NIfTI-1 file (`.nii.gz`). Check the source patient and study yourself, especially with NIfTI, where matching geometry alone cannot identify the patient. Review the label names and voxel counts. Choose **Replace 3D labels** to replace the draft and clear stroke history. Inspect all three planes, then choose **Save changes**. Existing 2D marks remain separate.
+- **Export** the current 3D labels, including unsaved edits, using the corresponding format button. If the browser blocks the automatic download, use the file link in the dialog. Export existing masks before replacing them if you need a backup. The separate 2D marks are excluded.
+- **DICOM SEG** uses uncompressed binary frames with segment names, original DICOM orientation, pixel spacing, positions, study and frame of reference, source instance references and one-based frame numbers for multi-frame sources. Exports create new series and instance UIDs and use local region codes. Imported clinical terminology, display colors and algorithm metadata are not round-tripped. Source UIDs and label text can be identifying. Use de-identified data only.
+- **NIfTI** uses a 3D integer label map with zero for background. Export writes scanner RAS coordinates in millimeters in both sform and qform and stores label names in a comment extension. Other viewers may ignore that extension. Import uses sform when present, otherwise qform, and requires declared spatial units. Equivalent axis flips and permutations are reordered without resampling. External labels above eight are mapped to compact IDs and their original numbers appear in the generated names.
+- Up to eight non-overlapping labels are supported. Fractional, compressed and overlapping SEG objects, mismatched image grids, 4D masks and masks requiring registration are unsupported. The import size limit is the smaller of 512 MiB or eight bytes per source voxel plus 32 MiB, including after decompression. The existing 24 MiB limit on saved annotations still applies.
+
 ## One-command SSH deployment setup
 
 From a trusted workstation with GitHub CLI authenticated and the server host key verified, run the following against a healthy Compose deployment.

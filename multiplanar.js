@@ -1,3 +1,5 @@
+import {sourceFrame} from './mask-space.mjs'
+import {exchange} from './mask-io.js'
 import {planes,colors,gridFor,reslice,clamp,stroke,pack,unpack,swap} from './mpr.mjs'
 import {preview} from './segments-preview.js'
 import {tr} from './language.js'
@@ -10,6 +12,7 @@ export async function multiplanar(task,load,start,initial,onChange,onReturn,save
     <div class="planes">${planes.map(p=>`<div class="plane"><div><b></b><input type="range" min="0" step="1"><small></small></div><div class="pane"><canvas></canvas></div></div>`).join('')}
     <div class="plane surface"><div><b>3D labels</b><small>Drag to rotate</small></div><div class="pane"><canvas width="350" height="350"></canvas></div><span>Paint a segment to see it here.</span></div></div>
     <div class="mprSide">
+    <button id="exchange">Import / export masks</button>
     <div class="palette"><button id="move">Navigate</button><button id="paint">3D brush</button><button id="erase">Eraser</button></div>
     <label>Active segment<select translate="no"></select></label>
     <div class="palette"><button id="add">Add label</button><button id="rename">Rename</button></div>
@@ -33,6 +36,7 @@ export async function multiplanar(task,load,start,initial,onChange,onReturn,save
   try{
     const grid=gridFor(task.frames,task.ordering)
     const {dims:[w,h,d],step,count,span,calibrated,oriented}=grid
+    const sources=[]
     const values=new Float32Array(grid.length),mask=unpack(grid,initial)
     let low=Infinity,high=-Infinity,inverse=false,windowing,last=0
     for(let z=0;z<d;z++){
@@ -40,6 +44,7 @@ export async function multiplanar(task,load,start,initial,onChange,onReturn,save
       const f=await load(z)
       if(!dialog.open)return
       if(f.width!==w||f.height!==h)throw Error('Inconsistent image dimensions.')
+      sources.push(sourceFrame(f))
       values.set(f.values,z*w*h)
       low=Math.min(low,f.lo);high=Math.max(high,f.hi)
       if(z===Math.floor(d/2)){
@@ -191,15 +196,24 @@ export async function multiplanar(task,load,start,initial,onChange,onReturn,save
     }
     $('#move').click()
     select.onchange=()=>{options(+select.value);draw()}
+    $('#exchange').onclick=()=>{
+      finish()
+      exchange(sources,task.id,mask,labels,result=>{
+        mask.set(result.mask)
+        labels.splice(0,labels.length,...result.labels)
+        undo.length=redo.length=0
+        options(1);changed()
+      })
+    }
     let editing
     const editor=$('#editor'),nameField=$('#segmentName')
     function closeEditor(){
-      editor.hidden=true;select.disabled=false;$('#save').disabled=false
+      editor.hidden=true;$('#exchange').disabled=false;select.disabled=false;$('#save').disabled=false
       $('#rename').disabled=false;$('#add').disabled=labels.length>=colors.length-1
     }
     for(const id of ['add','rename'])$('#'+id).onclick=()=>{
       editing=id==='add'?labels.length:+select.value-1
-      editor.hidden=false;select.disabled=true;$('#save').disabled=true
+      editor.hidden=false;$('#exchange').disabled=true;select.disabled=true;$('#save').disabled=true
       $('#add').disabled=$('#rename').disabled=true
       nameField.value=labels[editing]||'';nameField.focus();nameField.select()
     }
