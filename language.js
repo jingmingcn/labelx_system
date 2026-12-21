@@ -1,7 +1,8 @@
 export const locale=localStorage.getItem('voxel.language')==='zh-CN'?'zh-CN':'en-US'
 const chinese=locale==='zh-CN'
 document.documentElement.lang=locale
-export const languageSwitch='<button type="button" id="language" translate="no" lang="'+(chinese?'en':'zh-CN')+'">'+(chinese?'English':'简体中文')+'</button>'
+const targetLanguage=chinese?'English':'简体中文'
+export const languageSwitch=`<button type="button" id="language" translate="no" lang="${chinese?'en':'zh-CN'}" aria-label="${targetLanguage}" title="${targetLanguage}">${chinese?'En':'中'}</button>`
 document.addEventListener('click',event=>{
   if(!event.target.closest('#language'))return
   localStorage.setItem('voxel.language',chinese?'en-US':'zh-CN')

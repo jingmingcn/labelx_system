@@ -25,7 +25,7 @@ For a fresh localhost installation, the setup screen lets you choose the first a
 
 ## Patient and series labeling
 
-Choose **简体中文** at sign-in or in the navigation bar to switch to Simplified Chinese. Choose **English** to switch back. Each browser remembers its own language. The switch reloads the workspace.
+Choose **中** at sign-in or in the navigation bar to switch to Simplified Chinese. Choose **En** to switch back to English. Each browser remembers its own language. The switch reloads the workspace.
 
 1. In **Patients → Import series**, enter a coded patient ID, project, study reference and series name. Reuse the same project and patient code for subsequent studies. Use **Add series** on the patient page for another sequence. Each series is a separately assigned task. DICOM study UIDs take precedence over the typed study reference for grouping.
 2. Select one series per upload, up to 10,000 frames. Use only de-identified images. Voxel stores original metadata and pixels. It does not remove identifiers. Check for burned-in text before sharing images.
